@@ -104,6 +104,8 @@ bell rings once for that phase and your key acts on the next one.
 
 - **The landscape follows the phase.** The sun sets behind the mountains as
   you work. Clouds drift, stars come out and the reflections on the lake shift.
+  In the last fifth of each work phase, cottage windows light up one by one
+  across the water. On smaller landscapes you'll see just the lights.
   Pausing freezes the view and dims the clock. `--motion off` keeps the
   scenery still and turns off the transitions and alert pulse.
 - **The header** shows the current round. A break keeps the number of the

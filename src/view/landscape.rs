@@ -115,7 +115,6 @@ pub(super) fn render(buffer: &mut Buffer, area: Rect, scene: Scene<'_>) {
         width: i32::from(area.width),
         height: 2 * i32::from(area.height),
     };
-    let p = scene.colors;
     let mono = scene.depth == ColorDepth::None;
     let scale = if scene.large {
         (canvas.width / 44).min(canvas.height / 18).max(2)
@@ -124,6 +123,7 @@ pub(super) fn render(buffer: &mut Buffer, area: Rect, scene: Scene<'_>) {
     };
     let side = (canvas.width - clock::WIDTH * scale) / 2;
     let sky = Sky::new(&scene, &canvas, side);
+    let p = theme::nightfall(scene.colors, sky.twilight);
     for x in 0..canvas.width {
         let u = x * 96 / canvas.width;
         for row in 0..canvas.height / 2 {
@@ -139,8 +139,11 @@ pub(super) fn render(buffer: &mut Buffer, area: Rect, scene: Scene<'_>) {
         clouds(&mut canvas, sky.seconds, p);
     }
     mountains(&mut canvas, p, mono);
+    if sky.twilight > 0 {
+        village(&mut canvas, &sky, p);
+    }
     if scene.large {
-        lookout(&mut canvas, side, p, mono);
+        lookout(&mut canvas, side, scene.colors, mono);
     }
     canvas.shade(side, scale, p, mono);
     let ink = if scene.paused {
@@ -166,6 +169,7 @@ struct Sky {
     mono: bool,
     seconds: i32,
     dusk: i32,
+    twilight: u8,
     fraction: f64,
     cx: i32,
     cy: i32,
@@ -186,8 +190,15 @@ impl Sky {
         // Keep the disc a pixel clear of the clock and the edge of the window.
         let radius = (canvas.height * 9 / 46).min((side - 2) / 2).max(2);
         let cx = canvas.width - (canvas.width * 13 / 96).clamp(radius + 1, side - radius - 1);
+        // The last two fifths of Work take the sky from sunset to indigo.
+        let twilight = if scene.phase == Phase::Work && scene.motion == Motion::On {
+            let fifths = scene.progress.scaled(5 * 255);
+            u8::try_from(fifths.saturating_sub(3 * 255) / 2).unwrap_or(u8::MAX)
+        } else {
+            0
+        };
         let altitude = match scene.phase {
-            Phase::Work => 21 + dusk / 10,
+            Phase::Work => 21 + dusk / 10 + i32::from(twilight) * 5 / 255,
             Phase::ShortBreak | Phase::LongBreak => 24 - dusk / 16,
         };
         Self {
@@ -195,6 +206,7 @@ impl Sky {
             mono: scene.depth == ColorDepth::None,
             seconds,
             dusk,
+            twilight,
             fraction,
             cx,
             cy: (canvas.height * altitude / 46).max(8 + radius),
@@ -208,7 +220,8 @@ impl Sky {
             let ripple = ((u / 3 + v + self.seconds) % 12 - 6).abs();
             let glint = weight(i32::from(noise(u / 3, v)) + 54 - ripple * 18);
             if (u - 76).abs() < 48 - v && glint > 110 {
-                return theme::mix(p.low, p.disc, glint);
+                let reflection = theme::mix(p.low, p.disc, glint);
+                return theme::mix(reflection, p.near, self.twilight / 2);
             }
             return if self.mono {
                 p.night
@@ -243,7 +256,11 @@ impl Sky {
         };
         // The setting sun darkens the sky, leaving the band of light on the horizon.
         let fade = (self.dusk - 30).max(0) * (36 - v).min(15) / 7;
-        color = theme::mix(color, p.top, weight(fade));
+        color = theme::mix(
+            color,
+            p.top,
+            weight(fade * i32::from(255 - self.twilight) / 255),
+        );
         let glow = 115 - i32::try_from(distance.isqrt()).unwrap_or(0) * 40 / r;
         color = theme::mix(color, p.haze, weight(glow));
         if self.phase == Phase::LongBreak {
@@ -407,6 +424,50 @@ fn mountains(canvas: &mut Pixels<'_>, p: Palette, mono: bool) {
                 h,
                 if mono { p.light } else { p.night },
             );
+        }
+    }
+}
+
+/// Cottages follow the far bank. In a small landscape a single light stands
+/// for a whole house. Each light comes on in turn during the last fifth.
+fn village(canvas: &mut Pixels<'_>, sky: &Sky, p: Palette) {
+    let lamps = (i32::from(sky.twilight) * 2 - 255).max(0);
+    let scale = (canvas.width / 80).min(canvas.height / 36);
+    let size = scale.max(1);
+    let wall = theme::mix(p.near, theme::COTTAGE, sky.twilight);
+    for (index, u) in (0..).zip([54, 58, 62, 65, 70, 74, 79, 83]) {
+        let x = u * canvas.width / 96;
+        let base = ridge(NEAR, u) * canvas.height / 46;
+        if scale > 0 && !sky.mono {
+            canvas.rect(x - scale, base - 2 * scale, 3 * scale, 3 * scale, wall);
+            canvas.rect(x, base - 3 * scale, scale, scale, wall);
+        }
+        // Fade up in the first half of each interval, then hold.
+        let brightness = weight((lamps - index * 32) * 16);
+        if brightness == 0 {
+            continue;
+        }
+        let light = if index % 3 == 0 {
+            theme::LAMPLIGHT
+        } else {
+            theme::FIRELIGHT
+        };
+        let window = theme::mix(wall, light, brightness);
+        canvas.rect(x, base - size, size, size, window);
+        if (58..=80).contains(&u) && !sky.mono {
+            let water = 40 * canvas.height / 46;
+            let ripple = ((sky.seconds + u) % 8 - 4).abs();
+            let glint = theme::mix(p.near, window, weight(104 + ripple * 14));
+            canvas.rect(x, water, size, 1, glint);
+            if index % 2 == 0 && scale > 0 {
+                canvas.rect(
+                    x - size,
+                    water + 2 * size,
+                    size,
+                    1,
+                    theme::mix(p.near, glint, 155),
+                );
+            }
         }
     }
 }

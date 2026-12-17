@@ -221,6 +221,8 @@ The view reads one phase, state and progress sample. Two vertically adjacent
 pixels share the foreground and background of a block character. In monochrome,
 outline the ridges and encode the two pixels with spaces and full or half blocks
 before the colour pass. Landscape time comes only from elapsed phase time.
+During work the sky turns indigo from 60% onwards. In the final fifth, windows
+light up along the far bank. A smaller landscape draws lights without houses.
 With motion off the clock and progress still advance against a fixed scene.
 Below 48 × 16, the text view keeps the compact Ready popup.
 

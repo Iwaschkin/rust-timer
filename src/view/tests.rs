@@ -342,6 +342,11 @@ fn preview_screens() -> Result<(), Box<dyn Error>> {
             base + WORK_LENGTH - Duration::from_secs(12),
         ),
         ("long-ready", skipped(7, base), base),
+        (
+            "work-twilight",
+            Timer::start(Settings::default(), base),
+            base + WORK_LENGTH * 9 / 10,
+        ),
     ];
     for (name, timer, now) in &named {
         for (size_name, size) in [
@@ -675,6 +680,44 @@ fn landscape_tracks_phase_time_and_respects_motion() -> Result<(), Box<dyn Error
         Transition::Resumed
     );
     assert_eq!(end, still(&timer, later + WORK_LENGTH, Motion::On)?);
+    Ok(())
+}
+
+#[test]
+fn nightfall_lights_the_shore_in_the_last_fifth_of_work() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    let check_lamps = |timer: &Timer, now, motion, expected| -> Result<(), Box<dyn Error>> {
+        for size in [(80, 24), (96, 30)] {
+            let buffer = draw_at_motion(size, timer, now, TRUECOLOR_EMOJI, motion)?;
+            let lit = colors(&buffer)
+                .filter(|color| matches!(*color, theme::LAMPLIGHT | theme::FIRELIGHT))
+                .count();
+            assert_eq!(lit, expected, "{size:?} {motion:?}");
+        }
+        Ok(())
+    };
+    for work in ["1", "25", "99"] {
+        let mut timer = Timer::start(
+            Settings {
+                work: work.parse()?,
+                ..Settings::default()
+            },
+            base,
+        );
+        let length = timer.length();
+        let dusk = base + length * 99 / 100;
+        check_lamps(&timer, base + length * 4 / 5, Motion::On, 0)?;
+        check_lamps(&timer, base + length * 9 / 10, Motion::On, 4)?;
+        check_lamps(&timer, dusk, Motion::On, 8)?;
+        check_lamps(&timer, dusk, Motion::Off, 0)?;
+        assert_eq!(timer.apply(Event::Toggle, dusk), Transition::Paused);
+        check_lamps(&timer, dusk + length, Motion::On, 8)?;
+    }
+    for skips in [1, 7] {
+        let mut rest = skipped(skips, base);
+        assert_eq!(rest.apply(Event::Toggle, base), Transition::Started);
+        check_lamps(&rest, base + rest.length() * 99 / 100, Motion::On, 0)?;
+    }
     Ok(())
 }
 

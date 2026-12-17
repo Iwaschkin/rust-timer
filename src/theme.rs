@@ -30,6 +30,10 @@ pub(crate) const ALERT: Color = Color::from_u32(0x00FF_C94D);
 pub(crate) const SUCCESS: Color = Color::from_u32(0x007B_D88F);
 /// Drop shadows, and what the screen fades towards behind a popup.
 pub(crate) const SHADOW: Color = Color::from_u32(0x0007_080C);
+/// Cottage silhouettes and alternating window colours at nightfall.
+pub(crate) const COTTAGE: Color = Color::from_u32(0x0021_1C43);
+pub(crate) const LAMPLIGHT: Color = Color::from_u32(0x00FF_DD8D);
+pub(crate) const FIRELIGHT: Color = Color::from_u32(0x00FA_9872);
 
 /// Sky gradient, receding silhouettes and lights, from the zenith down.
 #[derive(Clone, Copy)]
@@ -89,6 +93,20 @@ pub(crate) fn palette(phase: Phase) -> Palette {
             disc: Color::from_u32(0x00FD_E3FF),
             accent: LONG_BREAK,
         },
+    }
+}
+
+/// The far bank cools as the last strip of sunlight meets the hills.
+pub(crate) fn nightfall(p: Palette, amount: u8) -> Palette {
+    Palette {
+        top: mix(p.top, Color::from_u32(0x000D_1334), amount),
+        mid: mix(p.mid, Color::from_u32(0x0049_3075), amount),
+        low: mix(p.low, Color::from_u32(0x00B8_4680), amount),
+        haze: mix(p.haze, Color::from_u32(0x00FF_9467), amount),
+        far: mix(p.far, Color::from_u32(0x006E_417E), amount),
+        near: mix(p.near, Color::from_u32(0x0032_275A), amount),
+        disc: mix(p.disc, Color::from_u32(0x00FF_B258), amount),
+        ..p
     }
 }
 
