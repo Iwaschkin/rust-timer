@@ -32,7 +32,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the pinned compiler and components
-        run: rustup toolchain install 1.98.1 --profile minimal --component clippy --component rustfmt
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
       - name: Restore the cargo registry, git checkouts and build output
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -42,8 +42,8 @@ jobs:
             ~/.cargo/git/db
             target
             xtask/target
-          key: ${{ runner.os }}-rust-1.98.1-${{ hashFiles('Cargo.lock', 'xtask/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-rust-1.98.1-
+          key: ${{ runner.os }}-rust-1.100.1-${{ hashFiles('Cargo.lock', 'xtask/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-rust-1.100.1-
       - name: Native configuration, lint, test and documentation checks
         run: ${{ matrix.check }}
       - name: Release build
@@ -61,15 +61,15 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the pinned compiler
-        run: rustup toolchain install 1.98.1 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
       - name: Restore the advisory tool
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/cargo-deny
-          key: ${{ runner.os }}-cargo-deny-0.20.2
+          key: ${{ runner.os }}-cargo-deny-0.22.3
       - name: Install native advisory tooling
         # A restored cache already holds the binary; install only when the pinned version is absent.
-        run: cargo deny --version | grep -qx 'cargo-deny 0.20.2' || cargo install cargo-deny --version 0.20.2 --locked --force
+        run: cargo deny --version | grep -qx 'cargo-deny 0.22.3' || cargo install cargo-deny --version 0.22.3 --locked --force
       - name: Product advisories
         run: cargo deny --workspace --all-features --locked check advisories
       - name: Tooling advisories

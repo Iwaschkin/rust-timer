@@ -155,7 +155,7 @@ Writing the title, progress or synchronized-output sequences is a terminal step
 like drawing: a failure there is a terminal failure with its own step name.
 
 Compatibility: an application, no published API, no features. `rust-version` is
-`1.98.1`, the baseline pin. Supported targets are x86_64 Windows (MSVC) and x86_64
+`1.100.1`, the baseline pin. Supported targets are x86_64 Windows (MSVC) and x86_64
 Linux (GNU).
 
 Operations: stdout carries only the interface or the usage. The loop subtracts
@@ -170,7 +170,7 @@ none; one thread, no async runtime.
 | --- | --- | --- | --- |
 | ratatui, default features off, `crossterm` | 0.30.2 | as before, plus `Block` titles, `BorderType`, `Shadow`, `Padding`, `Clear`, `Canvas` with `Marker::Braille`, `Flex`, `Buffer::content`, `Buffer::cell_mut`, `style::Color` | research sections 1.1–1.10, with file and line |
 | crossterm, through ratatui only | 0.29.0 | as before, plus `terminal::SetTitle`, `Begin/EndSynchronizedUpdate`, `style::available_color_count`, the `Command` trait | research 3.1, 5.1, 7.2 |
-| tachyonfx, default features off, `std` and `std-duration` | 0.25.2 | `EffectManager::{add_unique_effect, cancel_unique_effect, process_effects, is_running}`, `fx::{coalesce, sweep_in, dissolve, fade_from, hsl_shift_fg, ping_pong, repeating, parallel, sequence}`, `Interpolation`, `Motion`, `CellFilter` | research 2.2 and 7.3; the crate's README and `fx/mod.rs` |
+| tachyonfx, default features off, `std` and `std-duration` | 0.25.3 | `EffectManager::{add_unique_effect, cancel_unique_effect, process_effects, is_running}`, `fx::{coalesce, sweep_in, dissolve, fade_from, hsl_shift_fg, ping_pong, repeating, parallel, sequence}`, `Interpolation`, `Motion`, `CellFilter` | research 2.2 and 7.3; the crate's README and `fx/mod.rs` |
 | tui-big-text | 0.8.10 | `BigText::builder`, `PixelSize::{Full, HalfHeight, Quadrant}`, `lines`, `style`, `centered` | research 2.3 |
 
 Research 2.1 proved each against our exact graph: one `ratatui-core 0.1.2`, a
@@ -183,7 +183,7 @@ compile; tachyonfx has internal `unsafe`. Each is a line in the S5 or S6 review.
 
 | Item | Decision |
 | --- | --- |
-| Toolchain and lanes | 1.98.1; Linux full lane and Windows lane from the baseline; no features, no MSRV lane, no macOS |
+| Toolchain and lanes | 1.100.1; Linux full lane and Windows lane from the baseline; no features, no MSRV lane, no macOS |
 | Binary tests | `tests/cli.rs`, stdout piped, every child killed at 20 s |
 | Unit tests | readings are offsets from one base instant; screens draw into `TestBackend`; colour rows inspect the buffer after the quantize pass; environment rows build the snapshot directly, never from the real environment |
 | Previews | an ignored test, `preview_screens`, renders named scenes to HTML under `target/preview/` with their colours; a headless browser screenshot of it is the design review of S4 and S5. It is not evidence for any row. |

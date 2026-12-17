@@ -20,7 +20,7 @@ preserve them. Iterate with `cargo xtask check --fast`; run the full check befor
 calling a slice done.
 
 `pomodoro` is an application, not published, with no features and no MSRV below
-the pinned 1.98.1, so there are no feature, MSRV or publication lanes. CI runs the
+the pinned 1.100.1, so there are no feature, MSRV or publication lanes. CI runs the
 check on Linux and Windows. The plan pack in `docs/plan/` fixes behaviour; the
 behaviour contract names the test for every rule, and the plan's ownership checks
 O1 to O12 each print nothing while their rule holds. Terminal restore, the bell and

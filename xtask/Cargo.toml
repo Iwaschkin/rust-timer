@@ -2,16 +2,16 @@
 name = "rust-quality"
 version = "0.5.0-rc.5"
 edition = "2024"
-rust-version = "1.98.1"
+rust-version = "1.100.1"
 publish = false
 
 # Tooling has an independent compiler floor and dependency graph.
 [workspace]
 
 [dependencies]
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-toml = { version = "1.1", default-features = false, features = ["std", "parse", "serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 
 # Canonical native lint fragment.
 # Merge into a single Cargo package. For a workspace, render [lints.*] as

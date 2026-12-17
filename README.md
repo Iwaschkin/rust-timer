@@ -42,7 +42,7 @@ shows the current phase as a progress bar with the time left.
   on Linux. The full layout, with the dial, needs 80 columns by 24 rows; from 48 by
   16 the digits get smaller and the dial goes; below that the time is plain text. A
   tiny window still works, with parts cut off.
-- To build it: [rustup](https://rustup.rs). The repository pins Rust 1.98.1 in
+- To build it: [rustup](https://rustup.rs). The repository pins Rust 1.100.1 in
   `rust-toolchain.toml`, and rustup installs that version the first time you run
   `cargo` here.
 

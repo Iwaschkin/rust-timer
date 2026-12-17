@@ -57,11 +57,11 @@ The alert pulse stays well below three flashes a second.[^4]
 
 ## Technology choices
 
-- Rust 1.98.1, edition 2024, as the quality baseline pins.
+- Rust 1.100.1, edition 2024, as the quality baseline pins.
 - ratatui 0.30.2 with only its crossterm backend.
-- tachyonfx 0.25.2 for effects, and tui-big-text 0.8.10 for the large digits.
+- tachyonfx 0.25.3 for effects, and tui-big-text 0.8.10 for the large digits.
 - Both were checked against our exact ratatui: one copy of its core, a clean build and no advisory.
-- clap 4.6.7 reads the command line and writes the help and the argument errors.
+- clap 4.6.10 reads the command line and writes the help and the argument errors.
 - The standard library reads the environment.
 - One thread, and no async runtime.
 
