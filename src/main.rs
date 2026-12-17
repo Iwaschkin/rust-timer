@@ -34,8 +34,7 @@ fn report(error: &dyn Error) -> String {
 fn main() -> ExitCode {
     let options = match cli::parse(std::env::args_os(), &terminal::key_help()) {
         Ok(options) => options,
-        // Help and argument errors both stop here: clap prints help to stdout and an
-        // error to stderr, in colour where that is a terminal.
+        // Help and version go to stdout. Argument errors go to stderr.
         Err(stop) => {
             return match stop.print() {
                 Err(error) => {

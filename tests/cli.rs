@@ -140,6 +140,18 @@ fn not_unicode() -> OsString {
 }
 
 #[test]
+fn version_works_without_a_terminal() -> io::Result<()> {
+    for flag in ["--version", "-V"] {
+        let output = pomodoro(&[flag])?;
+        assert!(output.status.success());
+        assert!(output.stderr.is_empty());
+        let label = format!("pomodoro {}\n", env!("CARGO_PKG_VERSION"));
+        assert_eq!(output.stdout, label.as_bytes());
+    }
+    Ok(())
+}
+
+#[test]
 fn help_prints_usage() -> io::Result<()> {
     for arguments in [&["--help"][..], &["-h"], &["--help", "--work", "0"]] {
         let output = pomodoro(arguments)?;
@@ -163,6 +175,7 @@ fn help_prints_usage() -> io::Result<()> {
             "--color",
             "--glyphs",
             "--motion",
+            "--version",
             "truecolor",
             "emoji",
             "[default: auto]",

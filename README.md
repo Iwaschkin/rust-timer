@@ -1,51 +1,58 @@
-# pomodoro
+# <img src="assets/pomodoro.png" width="48" height="48" alt=""> pomodoro
 
-A pomodoro timer for the terminal. It runs a cycle of work phases and breaks, and
-shows the current phase as a progress bar with the time left.
+A Pomodoro timer for the terminal. Work through a sunset, take a short break
+under a crescent moon, and watch the northern lights on a long break.
 
-![pomodoro in a terminal 80 columns wide and 24 rows high, 7 minutes 18 seconds into a 25-minute work phase: a braille dial at 29 percent, 17:42 left in large block digits, a progress bar, a ribbon of the whole cycle and the key help](docs/images/work-running.png)
+![Afterglow at 80 columns by 24 rows. A cat sits on the lookout roof above a lake at sunset. Round two is 29 percent complete, with 17:42 left and a five-minute short break next.](docs/images/work-running.png)
 
 ## How it works
 
-- **The cycle:** a work phase is followed by a short break. After the fourth work
-  phase comes a long break instead, and the cycle starts again at round 1.
-  With the defaults that's 25 minutes of work, 5-minute short breaks and a 15-minute
-  long break.
-- **The first phase** starts running as soon as the program opens.
-- **When a phase ends,** the terminal bell rings once and a popup names the next
-  phase over the dimmed screen. That phase is loaded at full length and waits until
-  you press space. Nothing moves on while you are away.
-- **The time left** is shown in large block digits as minutes and seconds, rounded
-  up, so it reads `00:00` only when the phase is over. A dial of braille dots and a
-  bar that fills in eighths of a cell show how much of the phase has passed.
-- **Motion:** the screen assembles itself when the program opens, a phase that
-  starts coalesces into view, and the popup drops in and its amber frame pulses
-  slowly, about once every two seconds, until you press a key. `--motion off`
-  turns every animation off.
-- **Outside the window:** the tab and window title show the phase and the time
-  left, or which phase is ready. In Windows Terminal, VS Code, kitty and GNOME
-  Terminal (VTE 0.80 or later), the taskbar button and tab also show progress:
-  normal while running, paused while paused, and animated while a phase waits.
-  VS Code shows these only if its tab title settings include `${sequence}` and
-  `${progress}`. On exit the progress is cleared, and the title comes back where
-  the terminal keeps a title stack; elsewhere, such as Windows Terminal, it reads
-  `pomodoro`.
-- **Timing** comes from the system's monotonic clock, not from counting screen
-  updates. The screen redraws at least four times a second, and a slow redraw
+- **Work starts immediately.** By default you work for 25 minutes and take a
+  5-minute break. Every fourth work phase leads to a 15-minute break and
+  the next cycle starts at round 1.
+- **When time runs out**, the terminal bell rings once. The next phase appears
+  at full length and waits for Space. Nothing moves on while you're away.
+- **The clock** rounds the time left up to the next second. Elapsed time counts
+  completed seconds. Both use the system's monotonic clock, so a slow redraw
   never changes the length of a phase.
+- **The window title** shows the phase and remaining time, or which phase is
+  ready. Windows Terminal, VS Code, kitty and GNOME Terminal (VTE 0.80 or
+  later) can also show progress in the taskbar or tab. VS Code needs
+  `${sequence}` and `${progress}` in its tab title settings. On exit,
+  pomodoro clears progress and restores the previous title where supported.
+  Elsewhere the title reads `pomodoro`.
 
 ## Requirements
 
 - Windows or Linux. macOS is not tested.
-- An interactive terminal: Windows Terminal on Windows, or any terminal emulator
-  on Linux. The full layout, with the dial, needs 80 columns by 24 rows; from 48 by
-  16 the digits get smaller and the dial goes; below that the time is plain text. A
-  tiny window still works, with parts cut off.
-- To build it: [rustup](https://rustup.rs). The repository pins Rust 1.98.1 in
+- Use an interactive terminal such as Windows Terminal. Try **96 × 30** with
+  truecolour for the full scene. The large clock and lookout fit at 80 × 24.
+  From 48 × 16 you'll see a smaller pixel clock and landscape. Below that the
+  clock uses plain text. Very small windows can clip the help.
+- To build it: [rustup](https://rustup.rs). The repository pins Rust 1.100.1 in
   `rust-toolchain.toml`, and rustup installs that version the first time you run
   `cargo` here.
 
 ## Install
+
+### Portable download
+
+For a [published release](https://github.com/Iwaschkin/rust-timer/releases),
+choose the archive matching your machine. Both builds are for x64 and include
+their runtime. You only need Rust if you build from source.
+
+| Platform | Archive suffix | Launch from the extracted folder |
+| --- | --- | --- |
+| Windows | `x86_64-pc-windows-msvc.zip` | Double-click `pomodoro.exe` or run `.\pomodoro.exe` in Windows Terminal |
+| Linux | `x86_64-unknown-linux-musl.tar.gz` | Extract with `tar -xzf` and run `./pomodoro` in a terminal |
+
+Check the [SHA-256 digest](docs/distribution.md#verify-a-download) before
+extracting. The included `README.txt` covers shortcuts, updates and removal.
+
+### From source
+
+Windows builds use the Windows SDK resource compiler to embed the icon and
+file details. Install the Windows SDK with the MSVC C++ build tools.
 
 From the repository root, either install the binary into Cargo's bin directory
 (usually `~/.cargo/bin`, which rustup puts on your `PATH`):
@@ -72,6 +79,7 @@ pomodoro --work 50 --short 10 # longer work phases and short breaks
 pomodoro --every 2            # a long break after every second work phase
 pomodoro --work 1 --short 1   # a quick run to see the cycle and hear the bell
 pomodoro --help               # the options, their ranges and defaults, and the keys
+pomodoro --version            # the installed version, also available as -V
 ```
 
 ### Options
@@ -108,19 +116,35 @@ the Linux console, which gets plain ASCII.
 
 Keys work with or without Shift. Any other key does nothing.
 
-### The screen
+The screen says **Time's up** when a phase finishes and **Phase skipped** when
+you skip one. If a phase has just finished when you press Space or `s`, the
+bell rings once for that phase and your key acts on the next one.
 
-- **The header** shows a tomato for each work phase done in this cycle, a circle
-  for each still to come, and the round (a break shows the round it follows).
-- **The panel** is framed in the phase's colour: tomato red with a thick border for
-  work, mint with a rounded border for a short break, lavender with a double border
-  for a long break. Its title gives the phase and its state (`Running`, `Paused` or
-  `Ready`).
-- **Inside**, from the top: a Paused badge when paused, the dial and the large
-  digits (dimmed while paused), the bar with the time passed out of the phase
-  length, and the ribbon: one segment per phase of the cycle, as wide as the phase
-  is long, filled as the cycle goes on.
-- **The keys** are along the bottom.
+### The Afterglow screen
+
+- **The landscape follows the phase.** The sun sets behind the mountains as
+  you work. Clouds drift, stars come out and the reflections on the lake shift.
+  In the last fifth of each work phase, cottage windows light up one by one
+  across the water. On smaller landscapes you'll see just the lights.
+  Pausing freezes the view and dims the clock. `--motion off` keeps the
+  scenery still and turns off the transitions and alert pulse.
+- **Watch the lookout roof** in the second work round. At 80 × 24 or larger,
+  a cat sits beside the flag, blinking and flicking its tail. Fireflies come
+  out in the last fifth of every work phase. On short breaks, a sailboat
+  crosses the lake at the pace of your break. Halfway through a long break,
+  a single shooting star streaks across the upper left of the sky.
+- **The header** shows the current round. A break keeps the number of the
+  work phase it follows. The line above the clock shows the phase and state.
+  When a phase is ready, this line pulses amber. A centred Space prompt names
+  the phase you'll start, with skip and quit underneath. In a compact window
+  a popup announces it instead.
+- **While running or paused**, the footer shows progress and the available
+  keys. The Space hint changes between pause and resume. With enough room,
+  you'll also see elapsed and total time and the next phase with its length.
+  At 80 × 32 and above, a second bar shows the whole cycle if all the segments
+  fit. Each segment's width reflects its duration.
+- **With colour off**, the landscape uses silhouettes and outlines. The phase
+  name and state stay visible in every colour and glyph mode.
 
 Quitting ends the run. Nothing is saved, and the next run starts again at round 1.
 
@@ -128,7 +152,7 @@ Quitting ends the run. Nothing is saved, and the next run starts again at round 
 
 | Status | Meaning |
 | --- | --- |
-| 0 | You quit, or `--help` printed the usage |
+| 0 | You quit, or `--help` or `--version` printed successfully |
 | 1 | The terminal could not be used, or the usage could not be printed; the message on stderr says why |
 | 2 | An option was wrong; nothing was started |
 
@@ -145,8 +169,9 @@ error: the argument '--work <MIN>' cannot be used multiple times
 
 Every other message starts with `pomodoro:` and fits on one line. A terminal
 failure names the step that failed, then the system's reason, for example
-`pomodoro: could not draw the screen: ...`. The terminal is restored before the
-message is printed.
+`pomodoro: could not draw the screen: ...`. The program attempts to restore the
+terminal before printing errors. If clearing the title and progress or restoring
+the terminal fails, each failure appears on its own line after any run error.
 
 ## Troubleshooting
 
@@ -185,5 +210,13 @@ message is printed.
 
 [AGENTS.md](AGENTS.md) has the checks to run before a change is done. It is built
 on the `rust-quality-baseline` skill, with `cargo xtask check` as the main one.
-The intended behaviour, and the test that covers each rule, are in
-[docs/plan/](docs/plan/).
+See the [timer transitions](docs/plan/plan.md#timer-transitions) and the
+[behaviour contract](docs/plan/behaviour-contract.md) for the test covering each
+rule. See [Building a distribution](docs/distribution.md) for icons, portable
+archives, release checks and the GitHub Actions workflow.
+
+## Licence
+
+The code and original artwork are licensed under the
+[Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution.
+The portable archives include separate notices for third-party components.

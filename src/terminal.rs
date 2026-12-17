@@ -3,6 +3,7 @@
 //! This is the only module that names crossterm. Swapping the backend changes this
 //! file and the dependency's features.
 
+use crate::theme::ColorDepth;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use ratatui::crossterm::{ExecutableCommand, QueueableCommand};
@@ -23,12 +24,16 @@ pub(crate) enum Command {
     Quit,
 }
 
-/// The keys and what they do, as the screen and the usage text list them.
-pub(crate) const KEYS: [(&str, &str); 3] = [("space", "start/pause"), ("s", "skip"), ("q", "quit")];
+/// The keys shared by the screen and usage text. The screen names the current
+/// action for space, while usage gives a summary.
+pub(crate) fn keys(space: &'static str) -> [(&'static str, &'static str); 3] {
+    [("space", space), ("s", "skip"), ("q", "quit")]
+}
 
 /// The keys on one line, for the usage text.
 pub(crate) fn key_help() -> String {
-    KEYS.iter()
+    keys("start/pause")
+        .iter()
         .map(|(key, action)| format!("{key} {action}"))
         .collect::<Vec<_>>()
         .join(" · ")
@@ -136,6 +141,8 @@ pub(crate) enum Step {
     Bell,
     /// Setting the window title or the taskbar progress.
     Signal,
+    /// Clearing progress and restoring the window title.
+    Farewell,
     /// Leaving raw mode and the alternate screen.
     Restore,
 }
@@ -148,6 +155,7 @@ impl fmt::Display for Step {
             Self::ReadInput => "read input",
             Self::Bell => "ring the bell",
             Self::Signal => "update the window title or taskbar",
+            Self::Farewell => "clear the window title or taskbar",
             Self::Restore => "restore the terminal",
         })
     }
@@ -192,47 +200,51 @@ impl Error for TerminalError {
     }
 }
 
-/// How a run failed: while running, while restoring, or both.
+/// A nonempty sequence of failures, in the order the session encountered them.
 #[derive(Debug)]
-pub(crate) enum RunFailure {
-    /// The run failed and the terminal was restored.
-    Run(TerminalError),
-    /// The run ended normally and restoring failed.
-    Restore(TerminalError),
-    /// The run failed, then restoring failed too.
-    Both {
-        /// The run's failure.
-        run: TerminalError,
-        /// The restore's failure.
-        restore: TerminalError,
-    },
+pub(crate) struct RunFailure {
+    first: TerminalError,
+    later: Vec<TerminalError>,
 }
 
 impl RunFailure {
-    /// Each failure, in the order it happened.
-    pub(crate) fn errors(&self) -> Vec<&TerminalError> {
-        match self {
-            Self::Run(error) | Self::Restore(error) => vec![error],
-            Self::Both { run, restore } => vec![run, restore],
+    fn new(first: TerminalError, later: impl IntoIterator<Item = TerminalError>) -> Self {
+        Self {
+            first,
+            later: later.into_iter().collect(),
         }
     }
-}
 
-/// Joins a run's outcome with the restore that followed it.
-fn combine(run: Result<(), TerminalError>, restore: io::Result<()>) -> Result<(), RunFailure> {
-    match run {
-        Ok(()) => restore
-            .map_err(TerminalError::at(Step::Restore))
-            .map_err(RunFailure::Restore),
-        Err(run) => Err(after(run, restore)),
+    /// Entry failed before the session could be handed to the loop.
+    fn failed_entry(source: io::Error) -> Self {
+        let first = TerminalError::Failed {
+            step: Step::Enter,
+            source,
+        };
+        let restored = ratatui::try_restore().map_err(TerminalError::at(Step::Restore));
+        Self::new(first, restored.err())
+    }
+
+    /// Each failure, in the order it happened.
+    pub(crate) fn errors(&self) -> impl Iterator<Item = &TerminalError> {
+        std::iter::once(&self.first).chain(&self.later)
     }
 }
 
-/// A failed run joined with the restore that followed it.
-fn after(run: TerminalError, restore: io::Result<()>) -> RunFailure {
-    match restore.map_err(TerminalError::at(Step::Restore)) {
-        Ok(()) => RunFailure::Run(run),
-        Err(restore) => RunFailure::Both { run, restore },
+/// Attempt restoration even if the farewell failed.
+fn finish_session(
+    run: Result<(), TerminalError>,
+    said: io::Result<()>,
+    restore: impl FnOnce() -> io::Result<()>,
+) -> Result<(), RunFailure> {
+    let farewell = said.map_err(TerminalError::at(Step::Farewell));
+    let restored = restore().map_err(TerminalError::at(Step::Restore));
+    let mut errors = [run, farewell, restored]
+        .into_iter()
+        .filter_map(Result::err);
+    match errors.next() {
+        Some(first) => Err(RunFailure::new(first, errors)),
+        None => Ok(()),
     }
 }
 
@@ -241,6 +253,12 @@ pub(crate) struct Session {
     terminal: DefaultTerminal,
     finished: bool,
     taskbar: bool,
+}
+
+/// The process has one session. Use its resolved colour policy for the
+/// backend too, or the library's environment check can undo a CLI choice.
+fn configure_color(depth: ColorDepth) {
+    ratatui::crossterm::style::force_color_output(depth != ColorDepth::None);
 }
 
 impl Session {
@@ -254,18 +272,12 @@ impl Session {
     ///
     /// The window title is saved on the terminal's title stack. `taskbar` says
     /// whether the terminal shows OSC 9;4 progress; without it none is written.
-    pub(crate) fn enter(taskbar: bool) -> Result<Self, RunFailure> {
+    pub(crate) fn enter(taskbar: bool, depth: ColorDepth) -> Result<Self, RunFailure> {
         if !io::stdout().is_terminal() {
-            return Err(RunFailure::Run(TerminalError::NotATerminal));
+            return Err(RunFailure::new(TerminalError::NotATerminal, []));
         }
-        let entered = |source| TerminalError::Failed {
-            step: Step::Enter,
-            source,
-        };
-        let terminal = match ratatui::try_init() {
-            Ok(terminal) => terminal,
-            Err(source) => return Err(after(entered(source), ratatui::try_restore())),
-        };
+        configure_color(depth);
+        let terminal = ratatui::try_init().map_err(RunFailure::failed_entry)?;
         let mut session = Self {
             terminal,
             finished: false,
@@ -273,7 +285,7 @@ impl Session {
         };
         if let Err(source) = session.write(PUSH_TITLE) {
             session.finished = true;
-            return Err(after(entered(source), ratatui::try_restore()));
+            return Err(RunFailure::failed_entry(source));
         }
         Ok(session)
     }
@@ -289,8 +301,8 @@ impl Session {
     /// Clears the progress and restores the title, then the terminal, reporting
     /// `run`'s outcome together with the restore's.
     ///
-    /// A farewell that cannot be written is a failed restore: the terminal is left
-    /// showing this program's title or progress. Raw mode is left either way.
+    /// A failed farewell can leave the title or progress behind. Restoration
+    /// is attempted once even if writing the farewell failed.
     ///
     /// # Errors
     ///
@@ -298,8 +310,7 @@ impl Session {
     pub(crate) fn finish(mut self, run: Result<(), TerminalError>) -> Result<(), RunFailure> {
         self.finished = true;
         let said = self.write(&farewell(self.taskbar));
-        let restored = ratatui::try_restore();
-        combine(run, said.and(restored))
+        finish_session(run, said, ratatui::try_restore)
     }
 }
 

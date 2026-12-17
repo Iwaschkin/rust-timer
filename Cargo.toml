@@ -1,15 +1,20 @@
 [package]
-rust-version = "1.98.1"
+rust-version = "1.100.1"
 name = "pomodoro"
 version = "0.1.0"
 edition = "2024"
+description = "A Pomodoro timer with animated pixel landscapes for the terminal"
+repository = "https://github.com/Iwaschkin/rust-timer"
+license = "Apache-2.0"
 publish = false
 
 [dependencies]
-clap = { version = "4.6.7", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
-tachyonfx = { version = "0.25.2", default-features = false, features = ["std", "std-duration"] }
-tui-big-text = "0.8.10"
+tachyonfx = { version = "0.25.3", default-features = false, features = ["std", "std-duration"] }
+
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
 
 # The baseline's native lints; the project's guard checks them.
 [lints.rust]

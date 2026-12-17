@@ -1,6 +1,6 @@
 use super::{
-    ALERT, BACKGROUND, BORDER, ColorDepth, DIM, LONG_BREAK, SHORT_BREAK, SUCCESS, SURFACE, TEXT,
-    TRACK, WORK, indexed_rgb, nearest_256, to_256,
+    ALERT, BACKGROUND, ColorDepth, DIM, LONG_BREAK, SHORT_BREAK, SUCCESS, SURFACE, TEXT, TRACK,
+    WORK, indexed_rgb, nearest_256, to_256,
 };
 use crate::environment::tests::terminal;
 use ratatui::style::Color;
@@ -63,6 +63,22 @@ fn color_depth_follows_environment() {
     }
 }
 
+/// Reference colours for the HTML preview of an ANSI frame.
+pub(crate) fn named_rgb(color: Color) -> Option<[u8; 3]> {
+    super::ANSI_16
+        .iter()
+        .find(|(name, _)| *name == color)
+        .map(|(_, rgb)| *rgb)
+}
+
+/// Contrast of two colours already fitted to the truecolor or 256 tier.
+pub(crate) fn rendered_contrast(fg: Color, bg: Color) -> f64 {
+    contrast(
+        shown(fg, ColorDepth::TrueColor),
+        shown(bg, ColorDepth::TrueColor),
+    )
+}
+
 /// WCAG 2.2 relative luminance of an sRGB colour.
 fn luminance([red, green, blue]: [u8; 3]) -> f64 {
     let linear = |channel: u8| {
@@ -101,7 +117,6 @@ fn shown(color: Color, depth: ColorDepth) -> [u8; 3] {
 #[test]
 fn palette_meets_contrast_targets() {
     let text = 4.5;
-    let border = 3.0;
     let pairs = [
         (TEXT, BACKGROUND, text),
         (TEXT, SURFACE, text),
@@ -122,8 +137,6 @@ fn palette_meets_contrast_targets() {
         (TRACK, SHORT_BREAK, text),
         (TRACK, LONG_BREAK, text),
         (BACKGROUND, ALERT, text),
-        (BORDER, BACKGROUND, border),
-        (BORDER, SURFACE, border),
     ];
     for depth in [ColorDepth::TrueColor, ColorDepth::Ansi256] {
         for (foreground, background, target) in pairs {

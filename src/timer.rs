@@ -1,8 +1,7 @@
 //! The pomodoro cycle: which phase is on, whether it is running, and the time left.
 //!
-//! Every operation takes the clock reading as a parameter, so the timer never reads
-//! the clock itself and tests control time exactly. Each operation first observes a
-//! phase end that has already passed, then applies itself.
+//! The clock comes from the caller. Only [`Timer::apply`] changes a running timer.
+//! One reading can both end a phase and apply a key to its successor.
 
 use crate::settings::Settings;
 use std::iter;
@@ -27,14 +26,59 @@ pub(crate) enum State {
     /// Stopped part-way; space resumes it.
     Paused,
     /// Loaded at full length; space starts it.
-    Ready,
+    Ready(ReadyReason),
+}
+
+/// Why the current phase is waiting. Starting it discards the reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReadyReason {
+    /// The preceding phase ran out of time.
+    Elapsed,
+    /// The user skipped the preceding phase.
+    Skipped,
+}
+
+/// One wake of the timer. Quitting belongs to the caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Event {
+    /// Observe the clock without acting on the phase.
+    Tick,
+    /// Space starts, pauses or resumes.
+    Toggle,
+    /// Leave the current phase without ringing for it.
+    Skip,
+}
+
+/// What happened at a single reading, including a deadline crossed while waiting
+/// for a key. Only the final state should be presented.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use = "a phase end rings the bell even if a key acted on the next phase"]
+pub(crate) enum Transition {
+    Unchanged,
+    Paused,
+    Resumed,
+    Started,
+    Skipped,
+    Elapsed,
+    ElapsedThenStarted,
+    ElapsedThenSkipped,
+}
+
+impl Transition {
+    /// Whether one running phase reached its deadline.
+    pub(crate) fn ended(self) -> bool {
+        match self {
+            Self::Elapsed | Self::ElapsedThenStarted | Self::ElapsedThenSkipped => true,
+            Self::Unchanged | Self::Paused | Self::Resumed | Self::Started | Self::Skipped => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
 enum Clock {
     Running { since: Instant, banked: Duration },
     Paused { banked: Duration },
-    Ready,
+    Ready(ReadyReason),
 }
 
 /// The cycle and the phase in progress.
@@ -70,7 +114,7 @@ impl Timer {
         match self.clock {
             Clock::Running { .. } => State::Running,
             Clock::Paused { .. } => State::Paused,
-            Clock::Ready => State::Ready,
+            Clock::Ready(reason) => State::Ready(reason),
         }
     }
 
@@ -100,7 +144,7 @@ impl Timer {
                 banked.saturating_add(now.saturating_duration_since(since))
             }
             Clock::Paused { banked } => banked,
-            Clock::Ready => Duration::ZERO,
+            Clock::Ready(_) => Duration::ZERO,
         };
         elapsed.min(self.length())
     }
@@ -115,49 +159,62 @@ impl Timer {
         Progress::new(self.elapsed(now), self.length())
     }
 
-    /// Ends the running phase if its time is up at `now`, loading the next one as
-    /// ready. Returns whether a phase ended, which rings the bell.
-    #[must_use = "a phase end rings the bell"]
-    pub(crate) fn tick(&mut self, now: Instant) -> bool {
-        let running = matches!(self.clock, Clock::Running { .. });
-        let ended = running && self.elapsed(now) >= self.length();
+    /// Observe at most one deadline, then act on the phase now loaded. Time
+    /// beyond a deadline never carries into the next phase.
+    pub(crate) fn apply(&mut self, event: Event, now: Instant) -> Transition {
+        let elapsed = self.elapsed(now);
+        let ended = matches!(self.clock, Clock::Running { .. }) && elapsed == self.length();
         if ended {
-            self.advance();
+            self.advance(ReadyReason::Elapsed);
         }
-        ended
-    }
-
-    /// Space: starts a ready phase, pauses a running one, resumes a paused one.
-    /// Returns whether a phase ended first.
-    #[must_use = "a phase end rings the bell"]
-    pub(crate) fn toggle(&mut self, now: Instant) -> bool {
-        let ended = self.tick(now);
-        self.clock = match self.clock {
-            Clock::Running { .. } => Clock::Paused {
-                banked: self.elapsed(now),
+        match event {
+            Event::Tick if ended => Transition::Elapsed,
+            Event::Tick => Transition::Unchanged,
+            Event::Skip => {
+                self.advance(ReadyReason::Skipped);
+                if ended {
+                    Transition::ElapsedThenSkipped
+                } else {
+                    Transition::Skipped
+                }
+            }
+            Event::Toggle => match self.clock {
+                Clock::Running { .. } => {
+                    self.clock = Clock::Paused { banked: elapsed };
+                    Transition::Paused
+                }
+                Clock::Paused { banked } => {
+                    self.clock = Clock::Running { since: now, banked };
+                    Transition::Resumed
+                }
+                Clock::Ready(_) => {
+                    self.clock = Clock::Running {
+                        since: now,
+                        banked: Duration::ZERO,
+                    };
+                    if ended {
+                        Transition::ElapsedThenStarted
+                    } else {
+                        Transition::Started
+                    }
+                }
             },
-            Clock::Paused { banked } => Clock::Running { since: now, banked },
-            Clock::Ready => Clock::Running {
-                since: now,
-                banked: Duration::ZERO,
-            },
-        };
-        ended
-    }
-
-    /// `s`: loads the next phase of the cycle as ready, without a phase end of its
-    /// own. Returns whether a phase ended first.
-    #[must_use = "a phase end rings the bell"]
-    pub(crate) fn skip(&mut self, now: Instant) -> bool {
-        let ended = self.tick(now);
-        self.advance();
-        ended
+        }
     }
 
     /// Loads the phase that follows the current one, ready at full length.
-    fn advance(&mut self) {
+    fn advance(&mut self, reason: ReadyReason) {
         (self.phase, self.round) = following(self.phase, self.round, self.rounds());
-        self.clock = Clock::Ready;
+        self.clock = Clock::Ready(reason);
+    }
+
+    /// The phase that will be loaded on the next advance, including cycle wrap.
+    pub(crate) fn next_phase(&self) -> Segment {
+        let (phase, _) = following(self.phase, self.round, self.rounds());
+        Segment {
+            phase,
+            length: self.length_of(phase),
+        }
     }
 
     /// Every phase of the cycle, in order, with its length, computed as it is read.

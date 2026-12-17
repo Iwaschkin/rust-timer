@@ -16,7 +16,7 @@ use std::ffi::OsString;
 /// The flags, as clap reads them. The numbers accept a leading `-`, so `-1` is a
 /// value that fails its range check rather than an unknown flag.
 #[derive(Debug, Parser)]
-#[command(bin_name = "pomodoro", about = "A pomodoro timer for the terminal.")]
+#[command(bin_name = "pomodoro", version, about)]
 struct Arguments {
     #[arg(
         long,
@@ -99,8 +99,8 @@ enum Animation {
 ///
 /// # Errors
 ///
-/// Returns clap's error for the first wrong argument, in order. A request for help
-/// is returned the same way: clap prints it to stdout, with a success status.
+/// Returns clap's error for the first wrong argument, in order. Help and version
+/// requests use the same channel and print to stdout with a success status.
 pub(crate) fn parse(
     arguments: impl IntoIterator<Item = OsString>,
     key_help: &str,

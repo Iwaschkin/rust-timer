@@ -1,11 +1,11 @@
-use super::{border_type, phase_glyph, phase_label, remaining_label, render};
+use super::compact::border_type;
+use super::{phase_glyph, phase_label, remaining_label, render};
 use crate::glyphs::GlyphTier;
 use crate::motion::{Choreography, Cue, Motion};
 use crate::options::Appearance;
 use crate::settings::Settings;
-use crate::terminal::KEYS;
 use crate::theme::{self, ColorDepth};
-use crate::timer::{Phase, Timer};
+use crate::timer::{Event, Phase, Timer, Transition};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -26,9 +26,19 @@ fn draw(
     now: Instant,
     appearance: Appearance,
 ) -> Result<Buffer, Box<dyn Error>> {
+    draw_at_motion(size, timer, now, appearance, Motion::On)
+}
+
+fn draw_at_motion(
+    size: (u16, u16),
+    timer: &Timer,
+    now: Instant,
+    appearance: Appearance,
+    motion: Motion,
+) -> Result<Buffer, Box<dyn Error>> {
     let mut terminal = Terminal::new(TestBackend::new(size.0, size.1))?;
     terminal.draw(|frame| {
-        render(frame, timer, now, appearance, &KEYS);
+        render(frame, timer, now, appearance, motion);
         theme::quantize(frame.buffer_mut(), appearance.depth);
     })?;
     Ok(terminal.backend().buffer().clone())
@@ -70,7 +80,7 @@ fn drawn(row: &[ratatui::buffer::Cell]) -> impl Iterator<Item = &ratatui::buffer
 fn skipped(count: usize, now: Instant) -> Timer {
     let mut timer = Timer::start(Settings::default(), now);
     for _ in 0..count {
-        assert!(!timer.skip(now));
+        assert_eq!(timer.apply(Event::Skip, now), Transition::Skipped);
     }
     timer
 }
@@ -79,7 +89,10 @@ fn skipped(count: usize, now: Instant) -> Timer {
 fn scenes(now: Instant) -> Vec<Timer> {
     let running = Timer::start(Settings::default(), now);
     let mut paused = Timer::start(Settings::default(), now);
-    assert!(!paused.toggle(now + Duration::from_secs(90)));
+    assert_eq!(
+        paused.apply(Event::Toggle, now + Duration::from_secs(90)),
+        Transition::Paused
+    );
     vec![running, paused, skipped(1, now), skipped(7, now)]
 }
 
@@ -132,14 +145,22 @@ fn frame_shows_phase_state_round_and_keys() -> Result<(), Box<dyn Error>> {
     let base = Instant::now();
     let mut timer = Timer::start(Settings::default(), base);
     let running = text(&draw((60, 10), &timer, base, TRUECOLOR_EMOJI)?);
-    let mut expected = vec!["Work", "Running", "Round 1 of 4", "25:00"];
-    for (key, action) in KEYS {
-        expected.extend([key, action]);
-    }
-    for wanted in expected {
+    for wanted in [
+        "Work",
+        "Running",
+        "Round 1 of 4",
+        "25:00",
+        "space",
+        "pause",
+        "skip",
+        "quit",
+    ] {
         assert!(running.contains(wanted), "{wanted:?} in\n{running}");
     }
-    assert!(!timer.toggle(base + Duration::from_secs(61)));
+    assert_eq!(
+        timer.apply(Event::Toggle, base + Duration::from_secs(61)),
+        Transition::Paused
+    );
     let paused = text(&draw(
         (60, 10),
         &timer,
@@ -257,7 +278,7 @@ fn background_is_painted() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn phases_differ_beyond_colour() {
+fn phases_differ_beyond_colour() -> Result<(), Box<dyn Error>> {
     let phases = [Phase::Work, Phase::ShortBreak, Phase::LongBreak];
     for (position, first) in phases.iter().enumerate() {
         for second in phases.iter().skip(position + 1) {
@@ -272,6 +293,19 @@ fn phases_differ_beyond_colour() {
             }
         }
     }
+    // The same cell crosses a gap in the sunset, the cutout of the crescent
+    // and the solid face of the full moon, even with every colour removed.
+    let now = Instant::now();
+    let plain = Appearance {
+        depth: ColorDepth::None,
+        glyphs: GlyphTier::Ascii,
+    };
+    for (advances, pixel) in [(0, "▀"), (1, " "), (7, "█")] {
+        let buffer = draw((96, 30), &skipped(advances, now), now, plain)?;
+        let disc = buffer.cell((83, 11)).ok_or("missing disc")?;
+        assert_eq!(disc.symbol(), pixel, "after {advances} advances");
+    }
+    Ok(())
 }
 
 /// Writes HTML renders of the main scenes to `target/preview/`, for design review
@@ -284,18 +318,44 @@ fn preview_screens() -> Result<(), Box<dyn Error>> {
     let base = Instant::now();
     let later = base + Duration::from_secs(7 * 60 + 18);
     let mut running = skipped(2, base);
-    assert!(!running.toggle(base));
+    assert_eq!(running.apply(Event::Toggle, base), Transition::Started);
     let mut paused = Timer::start(Settings::default(), base);
-    assert!(!paused.toggle(later));
+    assert_eq!(paused.apply(Event::Toggle, later), Transition::Paused);
+    let mut expired = Timer::start(Settings::default(), base);
+    assert_eq!(
+        expired.apply(Event::Tick, base + WORK_LENGTH),
+        Transition::Elapsed
+    );
+    let mut long = skipped(7, base);
+    assert_eq!(long.apply(Event::Toggle, base), Transition::Started);
+    let mut meteor = skipped(7, base);
+    assert_eq!(meteor.apply(Event::Toggle, base), Transition::Started);
+    let mut short = skipped(1, base);
+    assert_eq!(short.apply(Event::Toggle, base), Transition::Started);
     let named = [
         ("work-running", running, later),
         ("work-paused", paused, later),
-        ("short-ready", skipped(1, base), base),
+        ("short-ready", expired, base + WORK_LENGTH),
+        ("short-running", short, base + Duration::from_secs(196)),
+        ("long-running", long, later),
+        ("long-star", meteor, base + Duration::from_secs(451)),
+        (
+            "work-dusk",
+            Timer::start(Settings::default(), base),
+            base + WORK_LENGTH - Duration::from_secs(12),
+        ),
         ("long-ready", skipped(7, base), base),
+        (
+            "work-twilight",
+            Timer::start(Settings::default(), base),
+            base + WORK_LENGTH * 9 / 10,
+        ),
     ];
     for (name, timer, now) in &named {
         for (size_name, size) in [
-            ("large", (100, 30)),
+            ("large", (96, 30)),
+            ("tall", (132, 36)),
+            ("narrow", (48, 16)),
             ("readme", (80, 24)),
             ("medium", (60, 18)),
             ("small", (36, 10)),
@@ -303,6 +363,8 @@ fn preview_screens() -> Result<(), Box<dyn Error>> {
             for (tier_name, depth) in [
                 ("truecolor", ColorDepth::TrueColor),
                 ("256", ColorDepth::Ansi256),
+                ("16", ColorDepth::Ansi16),
+                ("none", ColorDepth::None),
             ] {
                 let appearance = Appearance {
                     depth,
@@ -347,7 +409,7 @@ fn draw_moving(
 ) -> Result<Buffer, Box<dyn Error>> {
     let mut terminal = Terminal::new(TestBackend::new(100, 30))?;
     terminal.draw(|frame| {
-        render(frame, timer, now, TRUECOLOR_EMOJI, &KEYS);
+        render(frame, timer, now, TRUECOLOR_EMOJI, Motion::On);
         choreography.render(Duration::from_millis(step), frame.buffer_mut());
         theme::quantize(frame.buffer_mut(), ColorDepth::TrueColor);
     })?;
@@ -378,7 +440,11 @@ fn html(buffer: &Buffer) -> String {
             } else {
                 "normal"
             };
-            let (foreground, background) = (css(cell.fg, "#e6e9f2"), css(cell.bg, "#0c0c0c"));
+            let (mut foreground, mut background) =
+                (css(cell.fg, "#e6e9f2"), css(cell.bg, "#0c0c0c"));
+            if cell.modifier.contains(Modifier::REVERSED) {
+                std::mem::swap(&mut foreground, &mut background);
+            }
             // Terminals draw block elements as rectangles, not font glyphs, whose
             // edges leave hairlines between cells; paint them the same way.
             let (symbol, background) = match left_eighths(symbol) {
@@ -388,6 +454,15 @@ fn html(buffer: &Buffer) -> String {
                         " ",
                         format!(
                             "linear-gradient(to right,{foreground} {edge}%,{background} {edge}%)"
+                        ),
+                    )
+                }
+                None if symbol == "▀" || symbol == "▄" => {
+                    let direction = if symbol == "▀" { "bottom" } else { "top" };
+                    (
+                        " ",
+                        format!(
+                            "linear-gradient(to {direction},{foreground} 50%,{background} 50%)"
                         ),
                     )
                 }
@@ -435,8 +510,8 @@ fn css(color: Color, default: &str) -> String {
     let rgb = match color {
         Color::Rgb(red, green, blue) => [red, green, blue],
         Color::Indexed(index) => theme::indexed_rgb(index),
-        Color::Reset
-        | Color::Black
+        Color::Reset => return default.to_owned(),
+        Color::Black
         | Color::Red
         | Color::Green
         | Color::Yellow
@@ -451,20 +526,13 @@ fn css(color: Color, default: &str) -> String {
         | Color::LightBlue
         | Color::LightMagenta
         | Color::LightCyan
-        | Color::White => return default.to_owned(),
+        | Color::White => theme::tests::named_rgb(color).unwrap_or_default(),
     };
     let [red, green, blue] = rgb;
     format!("#{red:02x}{green:02x}{blue:02x}")
 }
 
 const WORK_LENGTH: Duration = Duration::from_secs(25 * 60);
-
-fn is_braille(cell: &ratatui::buffer::Cell) -> bool {
-    cell.symbol()
-        .chars()
-        .next()
-        .is_some_and(|character| ('\u{2801}'..='\u{28FF}').contains(&character))
-}
 
 fn is_block(cell: &ratatui::buffer::Cell) -> bool {
     "█▀▄▌▐▖▗▘▙▚▛▜▝▞▟".contains(cell.symbol()) && !cell.symbol().trim().is_empty()
@@ -475,33 +543,68 @@ fn count(buffer: &Buffer, wanted: impl Fn(&ratatui::buffer::Cell) -> bool) -> us
 }
 
 #[test]
-fn large_layout_shows_every_panel() -> Result<(), Box<dyn Error>> {
+fn large_layout_shows_afterglow_and_next_phase() -> Result<(), Box<dyn Error>> {
     let base = Instant::now();
     let timer = Timer::start(Settings::default(), base);
     let now = base + WORK_LENGTH / 3;
-    let buffer = draw((80, 24), &timer, now, TRUECOLOR_EMOJI)?;
-    let shown = text(&buffer);
-    assert!(count(&buffer, is_braille) > 20, "the dial\n{shown}");
-    let digits = count(&buffer, |cell| cell.fg == theme::WORK && is_block(cell));
-    assert!(digits > 40, "block digits, {digits} cells\n{shown}");
-    let track = count(&buffer, |cell| cell.bg == theme::TRACK);
-    assert!(track > 100, "bar and ribbon, {track} cells\n{shown}");
-    for wanted in ["08:20 of 25:00", "33%", "Round 1 of 4", "space", "quit"] {
-        assert!(shown.contains(wanted), "{wanted:?} in\n{shown}");
+    for size in [(80, 24), (96, 30), (141, 42)] {
+        let buffer = draw(size, &timer, now, TRUECOLOR_EMOJI)?;
+        let shown = text(&buffer);
+        for wanted in [
+            "P O M O D O R O",
+            "ROUND  01 / 04",
+            "WORK",
+            "RUNNING",
+            "08:20 elapsed",
+            "33%",
+            "25:00 total",
+            "SPACE",
+            "quit",
+            "Next   Short break  05:00",
+        ] {
+            assert!(shown.contains(wanted), "{wanted:?} in\n{shown}");
+        }
+        assert!(count(&buffer, |cell| cell.symbol() == "▀") > 200);
     }
     Ok(())
 }
 
 #[test]
-fn medium_layout_drops_the_dial() -> Result<(), Box<dyn Error>> {
-    let base = Instant::now();
-    let timer = Timer::start(Settings::default(), base);
-    let buffer = draw((60, 18), &timer, base, TRUECOLOR_EMOJI)?;
-    let shown = text(&buffer);
-    assert_eq!(count(&buffer, is_braille), 0, "no dial\n{shown}");
-    let digits = count(&buffer, |cell| cell.fg == theme::WORK && is_block(cell));
-    assert!(digits > 20, "block digits, {digits} cells\n{shown}");
-    assert!(shown.contains("00:00 of 25:00"), "the bar's label\n{shown}");
+fn next_phase_uses_custom_cycle_and_lengths() -> Result<(), Box<dyn Error>> {
+    let now = Instant::now();
+    let mut timer = Timer::start(
+        Settings {
+            work: "43".parse()?,
+            long_break: "17".parse()?,
+            every: "1".parse()?,
+            ..Settings::default()
+        },
+        now,
+    );
+    let view =
+        |timer: &Timer| draw((80, 24), timer, now, TRUECOLOR_EMOJI).map(|frame| text(&frame));
+    assert!(view(&timer)?.contains("Next   Long break  17:00"));
+    assert_eq!(timer.apply(Event::Skip, now), Transition::Skipped);
+    assert!(view(&timer)?.contains("Start long break"));
+    assert_eq!(timer.apply(Event::Toggle, now), Transition::Started);
+    assert!(view(&timer)?.contains("Next   Work  43:00"));
+    assert_eq!(timer.apply(Event::Skip, now), Transition::Skipped);
+    assert!(view(&timer)?.contains("ROUND  01 / 01"));
+    Ok(())
+}
+
+#[test]
+fn medium_layout_fits_clock_progress_and_keys() -> Result<(), Box<dyn Error>> {
+    let now = Instant::now();
+    let timer = Timer::start(Settings::default(), now);
+    for size in [(48, 16), (60, 18), (79, 24)] {
+        let buffer = draw(size, &timer, now, TRUECOLOR_EMOJI)?;
+        let shown = text(&buffer);
+        for wanted in ["WORK", "RUNNING", "ROUND  01 / 04", "SPACE", "quit", "0%"] {
+            assert!(shown.contains(wanted), "{wanted:?} in\n{shown}");
+        }
+        assert!(count(&buffer, |cell| cell.symbol() == "▀") > 80);
+    }
     Ok(())
 }
 
@@ -511,7 +614,6 @@ fn compact_layout_keeps_essentials() -> Result<(), Box<dyn Error>> {
     let timer = Timer::start(Settings::default(), base);
     let buffer = draw((40, 10), &timer, base, TRUECOLOR_EMOJI)?;
     let shown = text(&buffer);
-    assert_eq!(count(&buffer, is_braille), 0, "no dial\n{shown}");
     for wanted in ["Work", "Running", "25:00", "space", "skip", "quit"] {
         assert!(shown.contains(wanted), "{wanted:?} in\n{shown}");
     }
@@ -562,42 +664,260 @@ fn gradient_bar_fills_by_eighths() {
     );
 }
 
-/// The dial's lit braille cells, as (column, row), at `share` of a work phase.
-fn lit_cells(share: u32) -> Result<Vec<(u16, u16)>, Box<dyn Error>> {
+#[test]
+fn landscape_tracks_phase_time_and_respects_motion() -> Result<(), Box<dyn Error>> {
     let base = Instant::now();
-    let timer = Timer::start(Settings::default(), base);
-    let progress = timer.progress(base + WORK_LENGTH * share / 100);
-    let mut terminal = Terminal::new(TestBackend::new(24, 10))?;
-    terminal.draw(|frame| super::dial::render(frame, frame.area(), progress, theme::WORK, "W"))?;
-    let buffer = terminal.backend().buffer();
-    Ok(buffer
-        .content
-        .iter()
-        .zip(0_u16..)
-        .filter(|(cell, _)| is_braille(cell) && cell.fg == theme::WORK)
-        .map(|(_, index)| (index % 24, index / 24))
-        .collect())
+    let mut timer = Timer::start(Settings::default(), base);
+    let size = (96, 30);
+    let later = base + WORK_LENGTH * 9 / 10;
+    let still = |timer: &Timer, now, motion| -> Result<Vec<_>, Box<dyn Error>> {
+        let frame = draw_at_motion(size, timer, now, TRUECOLOR_EMOJI, motion)?;
+        // Right edge of the sky, sun and water, clear of the digits and footer.
+        Ok(rows(&frame)
+            .take(24)
+            .flat_map(|row| row.iter().skip(76).cloned())
+            .collect())
+    };
+    let start = still(&timer, base, Motion::On)?;
+    let end = still(&timer, later, Motion::On)?;
+    assert_ne!(start, end);
+    assert_eq!(start, still(&timer, later, Motion::Off)?);
+    assert_eq!(timer.apply(Event::Toggle, later), Transition::Paused);
+    assert_eq!(end, still(&timer, later + WORK_LENGTH, Motion::On)?);
+    assert_eq!(
+        timer.apply(Event::Toggle, later + WORK_LENGTH),
+        Transition::Resumed
+    );
+    assert_eq!(end, still(&timer, later + WORK_LENGTH, Motion::On)?);
+    Ok(())
 }
 
 #[test]
-fn dial_arc_follows_progress() -> Result<(), Box<dyn Error>> {
-    let quarter = lit_cells(25)?;
-    assert!(!quarter.is_empty());
-    for (column, row) in &quarter {
-        assert!(
-            *column >= 11 && *row <= 5,
-            "a quarter lights the top right: {column},{row}"
+fn nightfall_lights_the_shore_in_the_last_fifth_of_work() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    let check_lamps = |timer: &Timer, now, motion, expected| -> Result<(), Box<dyn Error>> {
+        for size in [(80, 24), (96, 30)] {
+            let buffer = draw_at_motion(size, timer, now, TRUECOLOR_EMOJI, motion)?;
+            let lit = colors(&buffer)
+                .filter(|color| matches!(*color, theme::LAMPLIGHT | theme::FIRELIGHT))
+                .count();
+            assert_eq!(lit, expected, "{size:?} {motion:?}");
+        }
+        Ok(())
+    };
+    for work in ["1", "25", "99"] {
+        let mut timer = Timer::start(
+            Settings {
+                work: work.parse()?,
+                ..Settings::default()
+            },
+            base,
         );
+        let length = timer.length();
+        let dusk = base + length * 99 / 100;
+        check_lamps(&timer, base + length * 4 / 5, Motion::On, 0)?;
+        check_lamps(&timer, base + length * 9 / 10, Motion::On, 4)?;
+        check_lamps(&timer, dusk, Motion::On, 8)?;
+        check_lamps(&timer, dusk, Motion::Off, 0)?;
+        assert_eq!(timer.apply(Event::Toggle, dusk), Transition::Paused);
+        check_lamps(&timer, dusk + length, Motion::On, 8)?;
     }
-    let three_quarters = lit_cells(75)?;
-    assert!(three_quarters.len() > quarter.len() * 2);
-    for (column, row) in &three_quarters {
-        assert!(
-            !(*column < 10 && *row < 4),
-            "the top left stays unlit: {column},{row}"
+    for skips in [1, 7] {
+        let mut rest = skipped(skips, base);
+        assert_eq!(rest.apply(Event::Toggle, base), Transition::Started);
+        check_lamps(&rest, base + rest.length() * 99 / 100, Motion::On, 0)?;
+    }
+    Ok(())
+}
+
+/// Half-cell coordinates of an ink in a rendered landscape.
+fn dots(buffer: &Buffer, ink: Color) -> Vec<(usize, usize)> {
+    let mut points = Vec::new();
+    for (row, cells) in rows(buffer).enumerate() {
+        for (x, cell) in cells.iter().enumerate() {
+            for (half, color) in [cell.fg, cell.bg].into_iter().enumerate() {
+                if color == ink {
+                    points.push((x, 2 * row + half));
+                }
+            }
+        }
+    }
+    points
+}
+
+#[test]
+fn lookout_cat_visits_round_two_and_blinks() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    for skips in [0, 2, 4] {
+        let mut timer = skipped(skips, base);
+        if skips != 0 {
+            assert_eq!(timer.apply(Event::Toggle, base), Transition::Started);
+        }
+        for size in [(48, 16), (80, 24), (96, 30), (132, 36)] {
+            let frame = draw(size, &timer, base, TRUECOLOR_EMOJI)?;
+            let eyes = dots(&frame, theme::AMBER_EYES);
+            if skips == 2 && size.0 >= 80 {
+                assert_eq!(eyes.len(), 2, "{size:?}");
+                let blink = draw(
+                    size,
+                    &timer,
+                    base + Duration::from_secs(17),
+                    TRUECOLOR_EMOJI,
+                )?;
+                assert!(dots(&blink, theme::AMBER_EYES).is_empty());
+                let open = draw(
+                    size,
+                    &timer,
+                    base + Duration::from_millis(17_500),
+                    TRUECOLOR_EMOJI,
+                )?;
+                assert_eq!(dots(&open, theme::AMBER_EYES), eyes);
+            } else {
+                assert!(eyes.is_empty());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn sailboat_crosses_the_lake_over_the_configured_break() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    for length in ["1", "5", "99"] {
+        let mut timer = Timer::start(
+            Settings {
+                short_break: length.parse()?,
+                ..Settings::default()
+            },
+            base,
         );
+        assert_eq!(timer.apply(Event::Skip, base), Transition::Skipped);
+        assert_eq!(timer.apply(Event::Toggle, base), Transition::Started);
+        for size in [(48, 16), (80, 24), (96, 30), (132, 36)] {
+            let width = usize::from(size.0);
+            let flag = |percent| -> Result<_, Box<dyn Error>> {
+                let frame = draw(
+                    size,
+                    &timer,
+                    base + timer.length() * percent / 100,
+                    TRUECOLOR_EMOJI,
+                )?;
+                let (x, y) = dots(&frame, theme::PENNANT)
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| format!("missing pennant at {size:?}, {percent}%"))?;
+                assert!(y > usize::from(size.1), "flag above lake at {size:?}");
+                Ok(x)
+            };
+            let (left, middle, right) = (flag(0)?, flag(50)?, flag(99)?);
+            assert!(left >= width / 2 && left < middle && middle < right && right < width * 5 / 6);
+            assert!((2 * middle).abs_diff(left + right) <= 2);
+        }
     }
-    assert!(lit_cells(0)?.is_empty(), "nothing is lit at the start");
+    Ok(())
+}
+
+#[test]
+fn shooting_star_crosses_once_at_mid_break() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    for length in ["1", "15", "99"] {
+        let mut timer = Timer::start(
+            Settings {
+                long_break: length.parse()?,
+                ..Settings::default()
+            },
+            base,
+        );
+        for _ in 0..7 {
+            assert_eq!(timer.apply(Event::Skip, base), Transition::Skipped);
+        }
+        assert_eq!(timer.apply(Event::Toggle, base), Transition::Started);
+        let mid = base + timer.length() / 2;
+        for size in [(48, 16), (80, 24), (96, 30)] {
+            let star = |now| -> Result<_, Box<dyn Error>> {
+                Ok(dots(
+                    &draw(size, &timer, now, TRUECOLOR_EMOJI)?,
+                    theme::STARDUST,
+                ))
+            };
+            assert!(star(mid - Duration::from_millis(1))?.is_empty());
+            let start = star(mid)?;
+            let later = star(mid + Duration::from_millis(750))?;
+            let ([(x0, y0)], [(x1, y1)]) = (start.as_slice(), later.as_slice()) else {
+                return Err(format!("missing star at {size:?}").into());
+            };
+            assert!(x1 < x0 && y1 > y0);
+            assert!(star(mid + Duration::from_secs(5))?.is_empty());
+            assert!(star(mid + timer.length() / 3)?.is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn fireflies_glow_only_at_nightfall() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    let timer = Timer::start(Settings::default(), base);
+    for size in [(48, 16), (80, 24), (96, 30)] {
+        let lights = |now| -> Result<_, Box<dyn Error>> {
+            Ok(dots(
+                &draw(size, &timer, now, TRUECOLOR_EMOJI)?,
+                theme::FIREFLY,
+            ))
+        };
+        assert!(lights(base + WORK_LENGTH * 3 / 4)?.is_empty());
+        let dusk = base + WORK_LENGTH - Duration::from_secs(12);
+        let sparks = lights(dusk)?;
+        assert!(!sparks.is_empty(), "{size:?}");
+        assert_ne!(lights(dusk + Duration::from_secs(2))?, sparks);
+    }
+    Ok(())
+}
+
+#[test]
+fn landscape_details_use_only_phase_time() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    for (skips, second, ink) in [
+        (2, 17, theme::AMBER_EYES),
+        (2, 1488, theme::FIREFLY),
+        (1, 150, theme::PENNANT),
+        (7, 451, theme::STARDUST),
+    ] {
+        let mut timer = skipped(skips, base);
+        assert_eq!(timer.apply(Event::Toggle, base), Transition::Started);
+        let now = base + Duration::from_secs(second);
+        let later = now + Duration::from_secs(33);
+        let size = (96, 30);
+        let opening = draw(size, &timer, base, TRUECOLOR_EMOJI)?;
+        let running = draw(size, &timer, now, TRUECOLOR_EMOJI)?;
+        let still = draw_at_motion(size, &timer, now, TRUECOLOR_EMOJI, Motion::Off)?;
+        assert_ne!(dots(&opening, ink), dots(&running, ink));
+        assert_eq!(dots(&opening, ink), dots(&still, ink));
+        assert_eq!(timer.apply(Event::Toggle, now), Transition::Paused);
+        let frozen = draw(size, &timer, now, TRUECOLOR_EMOJI)?;
+        assert_eq!(dots(&frozen, ink), dots(&running, ink));
+        assert_eq!(frozen, draw(size, &timer, later, TRUECOLOR_EMOJI)?);
+        assert_eq!(timer.apply(Event::Toggle, later), Transition::Resumed);
+        assert_eq!(running, draw(size, &timer, later, TRUECOLOR_EMOJI)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn cat_stands_out_against_the_sky_in_sixteen_colours() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    let mut timer = skipped(2, base);
+    assert_eq!(timer.apply(Event::Toggle, base), Transition::Started);
+    let appearance = Appearance {
+        depth: ColorDepth::Ansi16,
+        ..TRUECOLOR_EMOJI
+    };
+    let frame = draw((80, 24), &timer, base, appearance)?;
+    let sky = frame.cell((3, 4)).ok_or("sky")?;
+    let face = frame.cell((7, 4)).ok_or("face")?;
+    let eye = frame.cell((6, 4)).ok_or("eye")?;
+    assert_ne!(face.bg, sky.bg);
+    assert_ne!(eye.bg, face.bg);
     Ok(())
 }
 
@@ -605,7 +925,7 @@ fn dial_arc_follows_progress() -> Result<(), Box<dyn Error>> {
 fn ribbon_shows_the_cycle() -> Result<(), Box<dyn Error>> {
     let base = Instant::now();
     let mut timer = skipped(2, base);
-    assert!(!timer.toggle(base));
+    assert_eq!(timer.apply(Event::Toggle, base), Transition::Started);
     let segments: Vec<_> = timer.segments().collect();
     assert_eq!(segments.len(), 8);
     let widths: Vec<u16> = super::ribbon::widths(timer.segments(), 67)
@@ -654,41 +974,169 @@ fn ribbon_shows_the_cycle() -> Result<(), Box<dyn Error>> {
         super::ribbon::widths(many.segments(), 60).is_none(),
         "198 phases need more room"
     );
+    let frame = draw((80, 32), &timer, base + WORK_LENGTH / 2, TRUECOLOR_EMOJI)?;
+    let ribbon = rows(&frame).nth(28).ok_or("missing cycle ribbon")?;
+    assert_eq!(
+        ribbon.iter().filter(|c| c.bg == theme::TRACK).count(),
+        72 - 7
+    );
     Ok(())
 }
 
 #[test]
-fn ready_popup_announces_next_phase() -> Result<(), Box<dyn Error>> {
+fn ready_announces_next_phase() -> Result<(), Box<dyn Error>> {
     let base = Instant::now();
-    let buffer = draw((80, 24), &skipped(1, base), base, TRUECOLOR_EMOJI)?;
+    let mut timer = Timer::start(Settings::default(), base);
+    let end = base + WORK_LENGTH;
+    assert_eq!(timer.apply(Event::Tick, end), Transition::Elapsed);
+    let buffer = draw((80, 24), &timer, end, TRUECOLOR_EMOJI)?;
     let shown = text(&buffer);
     for wanted in [
-        "Time's up",
-        "Short break is ready",
-        "5 min · round 1 of 4",
-        "space",
-        "start",
+        "TIME'S UP",
+        "SHORT BREAK READY",
+        "ROUND  01 / 04",
+        "SPACE   Start short break",
         "skip",
+        "quit",
     ] {
         assert!(shown.contains(wanted), "{wanted:?} in\n{shown}");
     }
+    assert!(count(&buffer, |cell| cell.fg == theme::ALERT) >= 20);
+    let compact = draw((40, 10), &timer, end, TRUECOLOR_EMOJI)?;
     assert!(
-        count(&buffer, |cell| cell.fg == theme::ALERT
+        count(&compact, |cell| cell.fg == theme::ALERT
             && cell.symbol() == "━")
-            > 20,
-        "{shown}"
+            > 20
     );
-    assert!(
-        count(&buffer, |cell| cell.bg == theme::SHADOW) > 10,
-        "the drop shadow"
-    );
-    let letters = count(&buffer, |cell| {
-        cell.fg == theme::SHORT_BREAK && is_block(cell)
-    });
-    assert!(
-        letters > 10,
-        "BREAK in block letters, {letters} cells\n{shown}"
-    );
+    assert!(count(&compact, |cell| cell.bg == theme::SHADOW) > 10);
+    assert!(text(&compact).contains("5 min · round 1 of 4"));
+    Ok(())
+}
+
+#[test]
+fn ready_footer_focuses_on_the_loaded_phase_until_started() -> Result<(), Box<dyn Error>> {
+    let now = Instant::now();
+    for (skips, phase) in [(1, "short break"), (2, "work"), (7, "long break")] {
+        for size in [(48, 16), (61, 19), (80, 24), (132, 36)] {
+            let mut timer = skipped(skips, now);
+            for depth in [
+                ColorDepth::TrueColor,
+                ColorDepth::Ansi256,
+                ColorDepth::Ansi16,
+                ColorDepth::None,
+            ] {
+                let appearance = Appearance {
+                    depth,
+                    glyphs: GlyphTier::Ascii,
+                };
+                let buffer = draw_at_motion(size, &timer, now, appearance, Motion::Off)?;
+                let shown = text(&buffer);
+                for label in [
+                    format!("SPACE   Start {phase}"),
+                    "S  skip".into(),
+                    "Q  quit".into(),
+                ] {
+                    assert!(shown.contains(&label), "{label} at {size:?}\n{shown}");
+                }
+                for obsolete in ["elapsed", "total", "Next", "%"] {
+                    assert!(!shown.contains(obsolete), "{obsolete} at {size:?}\n{shown}");
+                }
+                let cap = rows(&buffer)
+                    .skip(usize::from(size.1) - 6)
+                    .flatten()
+                    .find(|c| c.symbol() == "P")
+                    .ok_or("missing Space key")?;
+                if depth == ColorDepth::None {
+                    assert!(cap.modifier.contains(Modifier::REVERSED));
+                } else {
+                    assert_ne!(cap.fg, cap.bg);
+                }
+            }
+            assert_eq!(timer.apply(Event::Toggle, now), Transition::Started);
+            let started = text(&draw(size, &timer, now, TRUECOLOR_EMOJI)?);
+            assert!(started.contains("0%") && started.contains("pause"));
+            assert!(!started.contains("Start "));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn notice_explains_the_last_advance_until_started() -> Result<(), Box<dyn Error>> {
+    let now = Instant::now();
+    let mut timer = skipped(1, now);
+    let later = now + WORK_LENGTH;
+    assert_eq!(timer.apply(Event::Tick, later), Transition::Unchanged);
+    let plain = Appearance {
+        glyphs: GlyphTier::Ascii,
+        depth: ColorDepth::None,
+    };
+    for (size, appearance) in [
+        ((36, 10), plain),
+        ((48, 16), TRUECOLOR_EMOJI),
+        ((80, 24), TRUECOLOR_EMOJI),
+    ] {
+        let shown = text(&draw(size, &timer, later, appearance)?).to_ascii_lowercase();
+        assert!(shown.contains("phase skipped"), "{shown}");
+        assert!(!shown.contains("time's up"), "{shown}");
+        assert!(
+            shown.contains("short break is ready") || shown.contains("short break ready"),
+            "{shown}"
+        );
+    }
+    assert_eq!(timer.apply(Event::Toggle, later), Transition::Started);
+    let end = later + timer.length();
+    assert_eq!(timer.apply(Event::Tick, end), Transition::Elapsed);
+    let expired = text(&draw((36, 10), &timer, end, plain)?);
+    assert!(expired.contains("Time's up"), "{expired}");
+    assert!(!expired.contains("Phase skipped"), "{expired}");
+    assert_eq!(timer.apply(Event::Skip, end), Transition::Skipped);
+    let skipped = text(&draw((36, 10), &timer, end, plain)?);
+    assert!(skipped.contains("Phase skipped"), "{skipped}");
+    assert!(skipped.contains("round 2 of 4"), "{skipped}");
+    Ok(())
+}
+
+#[test]
+fn compact_keys_show_the_current_space_action_and_quit() -> Result<(), Box<dyn Error>> {
+    let now = Instant::now();
+    let mut timer = Timer::start(Settings::default(), now);
+    for (event, expected, action) in [
+        (Event::Tick, Transition::Unchanged, "pause"),
+        (Event::Toggle, Transition::Paused, "resume"),
+        (Event::Toggle, Transition::Resumed, "pause"),
+        (Event::Skip, Transition::Skipped, "start"),
+    ] {
+        assert_eq!(timer.apply(event, now), expected);
+        let shown = text(&draw((36, 10), &timer, now, TRUECOLOR_EMOJI)?);
+        let footer = shown.lines().last().ok_or("missing key help")?;
+        let words: Vec<_> = footer.split_whitespace().collect();
+        assert_eq!(
+            words,
+            ["space", action, "s", "skip", "q", "quit"],
+            "{shown}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn elapsed_label_counts_completed_seconds_even_when_paused() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    let mut timer = Timer::start(Settings::default(), base);
+    let first = base + Duration::from_millis(1);
+    let running = text(&draw((40, 10), &timer, first, TRUECOLOR_EMOJI)?);
+    assert!(running.contains("00:00 of 25:00"), "{running}");
+    let last = base + WORK_LENGTH - Duration::from_millis(1);
+    assert_eq!(timer.apply(Event::Toggle, last), Transition::Paused);
+    let paused = text(&draw(
+        (40, 10),
+        &timer,
+        last + WORK_LENGTH,
+        TRUECOLOR_EMOJI,
+    )?);
+    assert!(paused.contains("00:01"), "{paused}");
+    assert!(paused.contains("24:59 of 25:00"), "{paused}");
     Ok(())
 }
 
@@ -696,7 +1144,10 @@ fn ready_popup_announces_next_phase() -> Result<(), Box<dyn Error>> {
 fn paused_screen_dims_the_clock() -> Result<(), Box<dyn Error>> {
     let base = Instant::now();
     let mut timer = Timer::start(Settings::default(), base);
-    assert!(!timer.toggle(base + Duration::from_secs(90)));
+    assert_eq!(
+        timer.apply(Event::Toggle, base + Duration::from_secs(90)),
+        Transition::Paused
+    );
     let buffer = draw(
         (80, 24),
         &timer,
@@ -705,13 +1156,130 @@ fn paused_screen_dims_the_clock() -> Result<(), Box<dyn Error>> {
     )?;
     let shown = text(&buffer);
     assert!(shown.contains("PAUSED"), "{shown}");
-    let dimmed = count(&buffer, |cell| {
-        cell.fg == theme::faded(theme::WORK) && is_block(cell)
-    });
-    assert!(dimmed > 40, "dimmed digits, {dimmed} cells\n{shown}");
-    let bright = count(&buffer, |cell| {
-        cell.fg == theme::WORK && cell.symbol() == "█"
-    });
-    assert_eq!(bright, 0, "no digit keeps the full accent\n{shown}");
+    let p = theme::palette(Phase::Work);
+    let dimmed = theme::mix(p.light, p.dark, 30);
+    let pixels = |color| {
+        rows(&buffer)
+            .take(18)
+            .flat_map(drawn)
+            .filter(|cell| (cell.fg == color || cell.bg == color) && is_block(cell))
+            .count()
+    };
+    assert!(pixels(dimmed) > 40, "{shown}");
+    assert_eq!(pixels(p.light), 0, "no digit keeps its full brightness");
+    Ok(())
+}
+
+#[test]
+fn landscape_labels_keep_contrast() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    for depth in [ColorDepth::TrueColor, ColorDepth::Ansi256] {
+        for size in [(48, 16), (80, 24), (96, 30)] {
+            for timer in scenes(base) {
+                let appearance = Appearance {
+                    depth,
+                    glyphs: GlyphTier::Symbols,
+                };
+                let buffer = draw(size, &timer, base, appearance)?;
+                for cell in drawn_cells(&buffer) {
+                    if cell.symbol().chars().any(|c| c.is_ascii_alphanumeric()) {
+                        let ratio = theme::tests::rendered_contrast(cell.fg, cell.bg);
+                        assert!(
+                            ratio >= 4.5,
+                            "{size:?} {depth:?} {:?} {cell:?} {ratio}",
+                            timer.phase()
+                        );
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn pixel_clock_shows_the_same_time_at_both_scales() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    let timer = Timer::start(Settings::default(), base);
+    let reading = base + Duration::from_secs(438);
+    let plain = Appearance {
+        depth: ColorDepth::None,
+        glyphs: GlyphTier::Ascii,
+    };
+    let expected = [
+        "..#.. #####    ...#. .###.",
+        ".##.. ....#    ..##. #...#",
+        "..#.. ...#. #  .#.#. ....#",
+        "..#.. ..#..    #..#. ...#.",
+        "..#.. .#... #  ##### ..#..",
+        "..#.. .#...    ...#. .#...",
+        ".###. .#...    ...#. #####",
+    ];
+    for (size, scale) in [((48, 16), 1), ((80, 24), 2), ((96, 30), 2)] {
+        let frame = draw(size, &timer, reading, plain)?;
+        let left = (i32::from(size.0) - 26 * scale) / 2;
+        let height = if size.1 == 16 {
+            24
+        } else {
+            2 * i32::from(size.1 - 6)
+        };
+        let top = super::clock::top(height, scale);
+        for (row, pattern) in (0..).zip(expected) {
+            let y = u16::try_from(top + row * scale)?;
+            for (col, sample) in (0..).zip(pattern.chars()) {
+                let x = u16::try_from(left + col * scale + scale / 2)?;
+                let cell = frame.cell((x, y / 2)).ok_or("clock fell outside frame")?;
+                let lit =
+                    cell.symbol() == "█" || cell.symbol() == if y % 2 == 0 { "▀" } else { "▄" };
+                assert_eq!(lit, sample == '#', "{size:?} pixel {col},{row} in 17:42");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn label_styles_do_not_repaint_the_sky() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    for timer in scenes(base) {
+        let p = theme::palette(timer.phase());
+        let frame = draw((96, 30), &timer, base, TRUECOLOR_EMOJI)?;
+        for pos in [(40, 1), (0, 3), (95, 3)] {
+            let cell = frame.cell(pos).ok_or("missing sky")?;
+            assert_ne!(cell.fg, p.light);
+            assert_ne!(cell.fg, theme::ALERT);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn horizon_progress_has_a_bright_tip_and_a_monochrome_track() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    let timer = Timer::start(Settings::default(), base);
+    let p = theme::palette(timer.phase());
+    let half = base + WORK_LENGTH / 2;
+    let colored = draw((80, 24), &timer, half, TRUECOLOR_EMOJI)?;
+    let mono = draw(
+        (80, 24),
+        &timer,
+        half,
+        Appearance {
+            depth: ColorDepth::None,
+            glyphs: GlyphTier::Ascii,
+        },
+    )?;
+    let bar = |x| colored.cell((x, 20)).map(|cell| cell.fg);
+    assert_eq!(bar(4), Some(p.low));
+    assert_eq!(bar(39), Some(p.accent));
+    assert_eq!(bar(40), Some(p.light));
+    assert_ne!(bar(41), bar(40));
+    let track = rows(&mono).nth(20).ok_or("missing track")?;
+    for symbol in ["▀", "─"] {
+        assert_eq!(
+            track.iter().filter(|cell| cell.symbol() == symbol).count(),
+            36
+        );
+    }
     Ok(())
 }

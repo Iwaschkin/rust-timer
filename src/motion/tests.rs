@@ -1,6 +1,6 @@
 use super::{Choreography, Cue, Motion, cue_for, wake_interval};
 use crate::theme;
-use crate::timer::{Phase, State};
+use crate::timer::Transition;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
@@ -150,39 +150,18 @@ fn effects_render_in_tiny_terminals() {
 
 #[test]
 fn cues_follow_state_changes() {
-    let (work, short) = (Phase::Work, Phase::ShortBreak);
     let cases = [
-        (
-            (work, State::Running),
-            (short, State::Ready),
-            Some(Cue::Ready),
-        ),
-        (
-            (work, State::Paused),
-            (short, State::Ready),
-            Some(Cue::Ready),
-        ),
-        (
-            (short, State::Ready),
-            (work, State::Ready),
-            Some(Cue::Ready),
-        ),
-        (
-            (short, State::Ready),
-            (short, State::Running),
-            Some(Cue::Begin),
-        ),
-        (
-            (work, State::Running),
-            (short, State::Running),
-            Some(Cue::Begin),
-        ),
-        ((work, State::Running), (work, State::Paused), None),
-        ((work, State::Paused), (work, State::Running), None),
-        ((short, State::Ready), (short, State::Ready), None),
+        (Transition::Elapsed, Some(Cue::Ready)),
+        (Transition::Skipped, Some(Cue::Ready)),
+        (Transition::ElapsedThenSkipped, Some(Cue::Ready)),
+        (Transition::Started, Some(Cue::Begin)),
+        (Transition::ElapsedThenStarted, Some(Cue::Begin)),
+        (Transition::Paused, None),
+        (Transition::Resumed, None),
+        (Transition::Unchanged, None),
     ];
-    for (before, after, expected) in cases {
-        assert_eq!(cue_for(before, after), expected, "{before:?} to {after:?}");
+    for (transition, expected) in cases {
+        assert_eq!(cue_for(transition), expected, "{transition:?}");
     }
 }
 
@@ -191,7 +170,7 @@ fn pulse_touches_only_the_alert_colour() {
     let area = Rect::new(0, 0, 6, 1);
     let mut choreography = Choreography::new(Motion::On);
     choreography.cue(Cue::Ready);
-    // Past the popup's arrival, near the pulse's brightest point.
+    // Past the Ready notice's arrival, near the pulse's brightest point.
     let buffer = play(&mut choreography, area, 18);
     let colours: Vec<Color> = buffer.content.iter().map(|cell| cell.fg).collect();
     let text = colours.get(1).copied();

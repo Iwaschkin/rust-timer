@@ -1,8 +1,26 @@
-use super::{Command, RunFailure, Step, TerminalError, combine, command};
+use super::{Command, Step, TerminalError, command, finish_session};
 use ratatui::crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use std::io;
+
+#[test]
+fn backend_emits_the_selected_colours_even_if_disabled_at_entry() {
+    use super::{ColorDepth, configure_color};
+    use ratatui::crossterm::style::{Color, Colored, force_color_output};
+
+    let original = Colored::ansi_color_disabled_memoized();
+    let foreground = Colored::ForegroundColor(Color::AnsiValue(42));
+    force_color_output(false);
+    configure_color(ColorDepth::Ansi256);
+    let enabled = foreground.to_string();
+    configure_color(ColorDepth::None);
+    let disabled = foreground.to_string();
+    force_color_output(!original);
+
+    assert_eq!(enabled, "38;5;42");
+    assert!(disabled.is_empty());
+}
 
 fn press(code: KeyCode, modifiers: KeyModifiers) -> Event {
     Event::Key(KeyEvent::new(code, modifiers))
@@ -91,30 +109,65 @@ fn failed(step: Step) -> TerminalError {
 
 #[test]
 fn restore_failure_follows_run_failure() {
-    assert!(combine(Ok(()), Ok(())).is_ok());
-    let Err(RunFailure::Run(TerminalError::Failed {
-        step: Step::Draw, ..
-    })) = combine(Err(failed(Step::Draw)), Ok(()))
-    else {
-        panic!("a failed run with a clean restore reports the run only");
-    };
-    let Err(RunFailure::Restore(TerminalError::Failed {
-        step: Step::Restore,
-        ..
-    })) = combine(Ok(()), Err(io::Error::other("tty gone")))
-    else {
-        panic!("a clean run with a failed restore reports the restore");
-    };
-    let Err(failure) = combine(
+    let gone = || Err(io::Error::other("tty gone"));
+    assert!(finish_session(Ok(()), Ok(()), || Ok(())).is_ok());
+    for (run, said, restored, expected) in [
+        (
+            Err(failed(Step::Draw)),
+            Ok(()),
+            Ok(()),
+            vec!["could not draw the screen"],
+        ),
+        (
+            Ok(()),
+            gone(),
+            Ok(()),
+            vec!["could not clear the window title or taskbar"],
+        ),
+        (
+            Ok(()),
+            Ok(()),
+            gone(),
+            vec!["could not restore the terminal"],
+        ),
+        (
+            Err(failed(Step::ReadInput)),
+            Ok(()),
+            gone(),
+            vec!["could not read input", "could not restore the terminal"],
+        ),
+    ] {
+        let Err(failure) = finish_session(run, said, || restored) else {
+            panic!("expected failures: {expected:?}");
+        };
+        let steps: Vec<_> = failure.errors().map(ToString::to_string).collect();
+        assert_eq!(steps, expected);
+    }
+}
+
+#[test]
+fn failed_farewell_still_restores_and_preserves_each_cause() {
+    let mut attempted = false;
+    let result = finish_session(
         Err(failed(Step::ReadInput)),
-        Err(io::Error::other("tty gone")),
-    ) else {
-        panic!("both failures are reported");
+        Err(io::Error::other("title write failed")),
+        || {
+            attempted = true;
+            Err(io::Error::other("raw mode stuck"))
+        },
+    );
+    assert!(attempted);
+    let Err(failure) = result else {
+        panic!("all three failures must be reported");
     };
-    let steps: Vec<String> = failure.errors().iter().map(ToString::to_string).collect();
+    let messages: Vec<_> = failure.errors().map(|e| crate::report(e)).collect();
     assert_eq!(
-        steps,
-        ["could not read input", "could not restore the terminal"]
+        messages,
+        [
+            "could not read input: broken pipe",
+            "could not clear the window title or taskbar: title write failed",
+            "could not restore the terminal: raw mode stuck",
+        ]
     );
 }
 

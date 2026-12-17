@@ -3,9 +3,9 @@ use crate::glyphs::GlyphTier;
 use crate::motion::Motion;
 use crate::options::Appearance;
 use crate::settings::Settings;
-use crate::terminal::{Command, Host, Taskbar, TerminalError, progress_sequence};
+use crate::terminal::{Command, Host, Step, Taskbar, TerminalError, progress_sequence};
 use crate::theme::ColorDepth;
-use crate::timer::Timer;
+use crate::timer::{Event, Timer, Transition};
 use crate::view::window_title;
 use ratatui::backend::TestBackend;
 use ratatui::{Frame, Terminal};
@@ -15,12 +15,13 @@ use std::time::{Duration, Instant};
 
 const WORK: Duration = Duration::from_secs(25 * 60);
 
-/// A host whose clock moves only while the loop waits for a key, and whose keys
-/// arrive at set times after the start: the live session with the user and time
-/// scripted. Once the script is spent the user quits, so every run ends.
+/// The live session with time and keys scripted. Time passes during the optional
+/// slow first draw and while waiting for input. An empty script quits.
 struct Scripted {
     start: Instant,
     now: Instant,
+    first_draw: Duration,
+    bell_failure: Option<std::io::Error>,
     keys: VecDeque<(Duration, Command)>,
     terminal: Terminal<TestBackend>,
     bells: Vec<Duration>,
@@ -34,6 +35,8 @@ impl Scripted {
         Ok(Self {
             start,
             now: start,
+            first_draw: Duration::ZERO,
+            bell_failure: None,
             keys: keys.iter().copied().collect(),
             terminal: Terminal::new(TestBackend::new(20, 6))?,
             bells: Vec::new(),
@@ -68,6 +71,7 @@ impl Host for Scripted {
     }
 
     fn draw(&mut self, render: impl FnOnce(&mut Frame<'_>)) -> Result<(), TerminalError> {
+        self.now += std::mem::take(&mut self.first_draw);
         match self.terminal.draw(render) {
             Ok(_frame) => Ok(()),
             Err(never) => match never {},
@@ -76,6 +80,12 @@ impl Host for Scripted {
 
     fn ring_bell(&mut self) -> Result<(), TerminalError> {
         self.bells.push(self.since_start());
+        if let Some(source) = self.bell_failure.take() {
+            return Err(TerminalError::Failed {
+                step: Step::Bell,
+                source,
+            });
+        }
         Ok(())
     }
 
@@ -88,6 +98,115 @@ impl Host for Scripted {
         self.taskbars.push(taskbar);
         Ok(())
     }
+}
+
+const APPEARANCE: Appearance = Appearance {
+    depth: ColorDepth::TrueColor,
+    glyphs: GlyphTier::Emoji,
+};
+
+#[test]
+fn slow_draw_does_not_delay_a_due_bell_until_after_quit() -> Result<(), Box<dyn Error>> {
+    let mut host = Scripted::new(&[(WORK + Duration::from_millis(100), Command::Quit)])?;
+    host.first_draw = WORK;
+    run_loop(&mut host, Settings::default(), APPEARANCE, Motion::Off)?;
+    assert_eq!(host.bells, [WORK]);
+    assert_eq!(
+        host.titles.last().map(String::as_str),
+        Some("🔔 Short break ready — pomodoro")
+    );
+    Ok(())
+}
+
+#[test]
+fn rapid_keys_keep_popup_and_signals_in_step() -> Result<(), Box<dyn Error>> {
+    let at = Duration::from_millis(100);
+    let mut host = Scripted::new(&[
+        (at, Command::StartPause),
+        (at, Command::Skip),
+        (at, Command::StartPause),
+        (at, Command::Skip),
+        (at, Command::Skip),
+        (at, Command::Quit),
+    ])?;
+    host.terminal = Terminal::new(TestBackend::new(36, 10))?;
+    run_loop(&mut host, Settings::default(), APPEARANCE, Motion::Off)?;
+    assert!(host.bells.is_empty());
+    assert_eq!(
+        host.titles,
+        [
+            "🍅 25:00 Work — pomodoro",
+            "💤 25:00 Work paused — pomodoro",
+            "🔔 Short break ready — pomodoro",
+            "☕ 05:00 Short break — pomodoro",
+            "🔔 Work ready — pomodoro",
+            "🔔 Short break ready — pomodoro",
+        ]
+    );
+    assert_eq!(
+        host.taskbars,
+        [
+            Taskbar::Running(0),
+            Taskbar::Paused(0),
+            Taskbar::Waiting,
+            Taskbar::Running(0),
+            Taskbar::Waiting,
+        ]
+    );
+    let screen = host.terminal.backend().to_string();
+    for label in [
+        "Phase skipped",
+        "Short break is ready",
+        "round 2 of 4",
+        "space start s skip q quit",
+    ] {
+        assert!(screen.contains(label), "{label} in {screen}");
+    }
+    Ok(())
+}
+
+#[test]
+fn deadline_keys_publish_only_the_resulting_phase() -> Result<(), Box<dyn Error>> {
+    for (command, title, progress) in [
+        (
+            Command::StartPause,
+            "☕ 05:00 Short break — pomodoro",
+            Taskbar::Running(0),
+        ),
+        (Command::Skip, "🔔 Work ready — pomodoro", Taskbar::Waiting),
+    ] {
+        let mut host = Scripted::new(&[(WORK, command), (WORK, Command::Quit)])?;
+        host.first_draw = WORK;
+        run_loop(&mut host, Settings::default(), APPEARANCE, Motion::Off)?;
+        assert_eq!(host.bells, [WORK]);
+        assert_eq!(host.titles, ["🍅 25:00 Work — pomodoro", title]);
+        assert_eq!(host.taskbars, [Taskbar::Running(0), progress]);
+    }
+    let mut host = Scripted::new(&[(WORK, Command::Quit)])?;
+    host.first_draw = WORK;
+    run_loop(&mut host, Settings::default(), APPEARANCE, Motion::Off)?;
+    assert!(host.bells.is_empty(), "quit cancels without another tick");
+    assert_eq!(host.titles.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn failed_bell_stops_before_another_frame_or_input() -> Result<(), Box<dyn Error>> {
+    let mut host = Scripted::new(&[(WORK, Command::StartPause), (WORK, Command::Skip)])?;
+    host.first_draw = WORK;
+    host.bell_failure = Some(std::io::Error::other("bell disconnected"));
+    let result = run_loop(&mut host, Settings::default(), APPEARANCE, Motion::Off);
+    let Err(error) = result else {
+        return Err("the run should fail at the bell".into());
+    };
+    assert_eq!(
+        crate::report(&error),
+        "could not ring the bell: bell disconnected"
+    );
+    assert_eq!(host.bells, [WORK]);
+    assert_eq!(host.titles.len(), 1);
+    assert_eq!(host.keys.len(), 1);
+    Ok(())
 }
 
 /// A pause longer than the phase, driven through the whole loop: a one-minute work
@@ -106,11 +225,7 @@ fn loop_rings_one_bell_at_phase_end() -> Result<(), Box<dyn Error>> {
         work: "1".parse()?,
         ..Settings::default()
     };
-    let appearance = Appearance {
-        depth: ColorDepth::TrueColor,
-        glyphs: GlyphTier::Emoji,
-    };
-    run_loop(&mut host, settings, appearance, Motion::Off)?;
+    run_loop(&mut host, settings, APPEARANCE, Motion::Off)?;
     assert_eq!(
         host.bells,
         [seconds(150)],
@@ -152,12 +267,12 @@ fn title_follows_timer() {
         window_title(&timer, later, GlyphTier::Emoji),
         "🍅 17:42 Work — pomodoro"
     );
-    assert!(!timer.toggle(later));
+    assert_eq!(timer.apply(Event::Toggle, later), Transition::Paused);
     assert_eq!(
         window_title(&timer, later, GlyphTier::Emoji),
         "💤 17:42 Work paused — pomodoro"
     );
-    assert!(!timer.skip(later));
+    assert_eq!(timer.apply(Event::Skip, later), Transition::Skipped);
     assert_eq!(
         window_title(&timer, later, GlyphTier::Emoji),
         "🔔 Short break ready — pomodoro"
@@ -183,9 +298,9 @@ fn progress_follows_state() {
     let mut timer = Timer::start(Settings::default(), base);
     let quarter = base + WORK / 4;
     assert_eq!(taskbar(&timer, quarter), Taskbar::Running(25));
-    assert!(!timer.toggle(quarter));
+    assert_eq!(timer.apply(Event::Toggle, quarter), Transition::Paused);
     assert_eq!(taskbar(&timer, quarter), Taskbar::Paused(25));
-    assert!(!timer.skip(quarter));
+    assert_eq!(timer.apply(Event::Skip, quarter), Transition::Skipped);
     assert_eq!(taskbar(&timer, quarter), Taskbar::Waiting);
     let sequences = [
         (Taskbar::Running(25), "\x1b]9;4;1;25\x07"),

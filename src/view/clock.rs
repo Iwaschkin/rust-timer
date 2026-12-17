@@ -1,44 +1,51 @@
-//! Large block letters: the time left, and a phase's name in the Ready popup.
-//!
-//! This is the only module that uses tui-big-text. Its one font is 8 × 8; the
-//! sizes here use full or quadrant blocks, which every target terminal draws.
+//! Five by seven numerals. Each bit expands to a square of half-cell pixels.
+//! Paint the entire shadow first so adjacent strokes never cut into one another.
 
-use ratatui::Frame;
-use ratatui::layout::Rect;
-use ratatui::style::{Color, Style};
-use ratatui::text::Line;
-use tui_big_text::{BigText, PixelSize};
+use super::landscape::Pixels;
+use ratatui::style::Color;
 
-/// How large the letters are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Size {
-    /// 8 × 8 cells a letter.
-    Large,
-    /// 4 × 4 cells a letter.
-    Medium,
+const DIGITS: [[u8; 7]; 10] = [
+    [14, 17, 17, 17, 17, 17, 14],
+    [4, 12, 4, 4, 4, 4, 14],
+    [14, 17, 1, 2, 4, 8, 31],
+    [30, 1, 1, 14, 1, 1, 30],
+    [2, 6, 10, 18, 31, 2, 2],
+    [31, 16, 16, 30, 1, 1, 30],
+    [14, 16, 16, 30, 17, 17, 14],
+    [31, 1, 2, 4, 8, 8, 8],
+    [14, 17, 17, 14, 17, 17, 14],
+    [14, 17, 17, 15, 1, 1, 14],
+];
+
+/// The fixed width of MM:SS, including the space around the colon.
+pub(super) const WIDTH: i32 = 26;
+
+pub(super) fn top(height: i32, scale: i32) -> i32 {
+    ((height * 4 / 5 - 7 * scale) / 2).max(9)
 }
 
-impl Size {
-    /// Cells a letter takes, across and down.
-    pub(super) fn cells(self) -> (u16, u16) {
-        match self {
-            Self::Large => (8, 8),
-            Self::Medium => (4, 4),
+pub(super) fn render(canvas: &mut Pixels<'_>, time: &str, scale: i32, ink: Color, shadow: Color) {
+    let left = (canvas.width - WIDTH * scale) / 2;
+    let top = top(canvas.height, scale);
+    for (offset, color) in [(1, shadow), (0, ink)] {
+        let mut x = left + offset;
+        let y = top + offset;
+        for ch in time.bytes() {
+            if ch == b':' {
+                for row in [2, 4] {
+                    canvas.rect(x + scale / 2, y + row * scale, scale, scale, color);
+                }
+                x += 3 * scale;
+            } else if let Some(bits) = DIGITS.get(usize::from(ch.wrapping_sub(b'0'))) {
+                for (row, mask) in (0..).zip(bits) {
+                    for col in 0..5 {
+                        if mask & (16 >> col) != 0 {
+                            canvas.rect(x + col * scale, y + row * scale, scale, scale, color);
+                        }
+                    }
+                }
+                x += 6 * scale;
+            }
         }
     }
-}
-
-/// Draws `text` centred in `area`, in `color`.
-pub(super) fn render(frame: &mut Frame<'_>, area: Rect, text: &str, color: Color, size: Size) {
-    let pixel_size = match size {
-        Size::Large => PixelSize::Full,
-        Size::Medium => PixelSize::Quadrant,
-    };
-    let letters = BigText::builder()
-        .pixel_size(pixel_size)
-        .style(Style::new().fg(color))
-        .lines(vec![Line::from(text.to_owned())])
-        .centered()
-        .build();
-    frame.render_widget(letters, area);
 }

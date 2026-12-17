@@ -28,6 +28,7 @@ a monotonic clock instant.
 | C13 | `--glyphs` with `auto`, `emoji`, `symbols` or `ascii` | accepted; without the flag, `auto` | `accepts_appearance_choices` |
 | C14 | `--motion` with `on` or `off` | accepted; without the flag, `on` | `accepts_appearance_choices` |
 | C15 | `--color 8`, `--glyphs fancy`, `--motion maybe` | clap's error on stderr naming the flag, the rejected value and the possible values; exit 2; stdout empty | `rejects_unknown_choice` |
+| C16 | `--version` or `-V` | print the application name and Cargo version on stdout and exit 0, even without a terminal. Help lists the version flag | `version_works_without_a_terminal`, `help_prints_usage` |
 
 ## Timer
 
@@ -44,6 +45,7 @@ a monotonic clock instant.
 | T09 | running, next reading 3 hours after the phase end | exactly one phase end; the following phase is Ready at full length | `late_reading_ends_only_one_phase` |
 | T10 | running, phase end passed but not yet observed; space | the phase end is reported first; space then starts the next phase | `command_after_phase_end_applies_to_next_phase` |
 | T11 | Ready; space | running, counting down from full length | `space_starts_ready_phase` |
+| T12 | a deadline is due when a key arrives | space starts the successor, `s` skips it, either with one bell for the expired phase and only the final state shown. Quit exits immediately without a tick | `skip_at_deadline_applies_to_the_waiting_break`, `deadline_keys_publish_only_the_resulting_phase` |
 
 ## Screen
 
@@ -54,14 +56,18 @@ a monotonic clock instant.
 | D03 | a 60 × 10 terminal | the frame shows the phase name (`Work`, `Short break` or `Long break`), the state (`Running`, `Paused` or `Ready`), `Round k of N`, the bar with its label, and the key help | `frame_shows_phase_state_round_and_keys` |
 | D04 | terminals of 0 × 0, 1 × 1, 10 × 3 and 30 × 8, in every state, with and without the Ready popup | a frame is drawn; no panic | `renders_in_tiny_terminals` |
 | D05 | the break after W2 with N = 4, and the long break | `Round 2 of 4` and `Round 4 of 4`; a break shows the round it follows | `break_shows_round_it_follows` |
-| D06 | a terminal of at least 80 × 24 | the large layout: big block digits of the time left, the braille dial, the progress bar, the cycle ribbon and the key caps | `large_layout_shows_every_panel` |
-| D07 | at least 48 × 16 and less than the large size | the medium layout: smaller block digits, the bar, the ribbon and the keys; no dial | `medium_layout_drops_the_dial` |
+| D06 | running or paused at 80 × 24 or larger | Afterglow with large shadowed pixel digits, a lookout, the phase and state, the round, elapsed and total time, percentage, bar, keys and configured next phase | `large_layout_shows_afterglow_and_next_phase`, `pixel_clock_shows_the_same_time_at_both_scales`, `next_phase_uses_custom_cycle_and_lengths` |
+| D07 | running or paused at least 48 × 16 and below the large size | the landscape, smaller pixel clock, round, phase, state, progress and keys. From 18 rows, show elapsed and total time too | `medium_layout_fits_clock_progress_and_keys`, `pixel_clock_shows_the_same_time_at_both_scales` |
 | D08 | smaller than the medium size | the compact layout: phase, state, `MM:SS` as text, the bar and the keys | `compact_layout_keeps_essentials` |
-| D09 | the progress bar at progress p over w cells | the filled length is p·w rounded down to an eighth of a cell, drawn with eighth-block glyphs; its colour ramps from a darker shade of the phase colour to the phase colour | `gradient_bar_fills_by_eighths` |
-| D10 | the dial at progress p | the lit arc starts at twelve o'clock and runs clockwise over p of the circle; the rest is drawn in the track colour | `dial_arc_follows_progress` |
-| D11 | the cycle ribbon with N work phases | 2N segments, one per phase of the cycle, widths in proportion to their lengths; passed phases filled, the current one marked | `ribbon_shows_the_cycle` |
-| D12 | Ready | a popup over the dimmed screen, with the alert-colour border, a shadow, the loaded phase's name in block letters, its glyph and the space hint | `ready_popup_announces_next_phase` |
-| D13 | Paused | a Paused badge, and the clock digits dimmed towards the background | `paused_screen_dims_the_clock` |
+| D09 | phase progress p over w columns | a thin gradient fills floor(p·w) columns with a bright tip on the next column. In monochrome a line marks the empty track. The compact bar fills in eighths of a cell | `horizon_progress_has_a_bright_tip_and_a_monochrome_track`, `gradient_bar_fills_by_eighths` |
+| D10 | a landscape with motion enabled | the sky, clouds, stars and reflections follow the phase clock. In the last fifth of work, eight lights come on in sequence across the lake. Pause freezes the scenery and resume continues from the same instant | `landscape_tracks_phase_time_and_respects_motion`, `nightfall_lights_the_shore_in_the_last_fifth_of_work` |
+| D11 | running or paused at 80 × 32 or larger with room for each cycle segment | the ribbon shows 2N segments in proportion to their lengths. Passed phases are filled and the current one fills as it runs | `ribbon_shows_the_cycle` |
+| D12 | Ready | an amber caption announces the loaded phase above its clock. The landscape footer replaces progress and Next with a centred Space prompt naming that phase, then skip and quit. Starting restores progress. Compact windows keep the popup and keys | `ready_announces_next_phase`, `ready_footer_focuses_on_the_loaded_phase_until_started` |
+| D13 | Paused | the state reads Paused and the clock dims | `paused_screen_dims_the_clock` |
+| D14 | Ready after expiry or skip, including successive skips | the notice says “Time's up” after expiry and “Phase skipped” after a skip. The last advance determines the heading until the phase starts | `notice_explains_the_last_advance_until_started`, `rapid_keys_keep_popup_and_signals_in_step` |
+| D15 | running, paused or Ready at 36 × 10 | space offers pause, resume or start respectively. Skip and quit stay visible | `compact_keys_show_the_current_space_action_and_quit` |
+| D16 | any fraction of a second into a phase | elapsed labels count completed seconds. Together with the rounded-up countdown they add up to the phase length, including while paused | `elapsed_label_counts_completed_seconds_even_when_paused` |
+| D17 | Afterglow landscape | a cat visits the lookout in work round two at 80 × 24 or larger. Fireflies glow in the final fifth of work. The boat crosses during a short break. A shooting star appears once halfway through a long break. Pause freezes the scene and motion off keeps the opening positions | `lookout_cat_visits_round_two_and_blinks`, `cat_stands_out_against_the_sky_in_sixteen_colours`, `fireflies_glow_only_at_nightfall`, `sailboat_crosses_the_lake_over_the_configured_break`, `shooting_star_crosses_once_at_mid_break`, `landscape_details_use_only_phase_time` |
 
 ## Colour
 
@@ -71,13 +77,13 @@ receives.
 | ID | Given | Then | Evidence |
 | --- | --- | --- | --- |
 | P01 | no `--color` flag, and the first matching environment in this order: `NO_COLOR` set and not empty; `TERM=dumb`; `COLORTERM` containing `truecolor` or `24bit`; `WT_SESSION` set; a Windows console with VT output; `TERM` containing `256`; anything else | tiers none, none, truecolor, truecolor, truecolor, 256, 16; an empty `NO_COLOR` is ignored | `color_depth_follows_environment` |
-| P02 | `--color` with a tier, whatever the environment, including `NO_COLOR` | the flag's tier | `color_flag_overrides_environment` |
-| P03 | each text colour on each background it is drawn on, and each border on its background | text at least 4.5:1 and borders at least 3:1 (WCAG 2.2), in truecolor and in the 256 tier | `palette_meets_contrast_targets` |
+| P02 | `--color` with a tier, whatever the environment, including `NO_COLOR` | the flag's tier | `color_flag_overrides_environment`, `backend_emits_the_selected_colours_even_if_disabled_at_entry` |
+| P03 | text and borders in truecolor and 256 colours | text contrast at least 4.5:1 and borders at least 3:1 (WCAG 2.2). Text styles leave the surrounding sky intact | `palette_meets_contrast_targets`, `landscape_labels_keep_contrast`, `label_styles_do_not_repaint_the_sky` |
 | P04 | any frame in the 256 tier, effects included | every colour is `Indexed` 16 to 255 or `Reset`; none is RGB | `frames_quantize_to_256` |
 | P05 | any frame in the 16 tier | every colour is a named ANSI colour or `Reset` | `frames_quantize_to_16` |
 | P06 | any frame in tier none | every foreground, background and underline colour is `Reset`, and bold and other modifiers stay | `no_color_keeps_modifiers` |
 | P07 | any frame in the truecolor, 256 or 16 tier | every cell's background is painted; none is `Reset` | `background_is_painted` |
-| P08 | the three phases | each has its own name, glyph and border type, so colour is never the only difference | `phases_differ_beyond_colour` |
+| P08 | the three phases | each has its own name and glyph. Work has a striped sun, short breaks a crescent and long breaks a full moon. Compact borders also differ by phase | `phases_differ_beyond_colour` |
 
 ## Glyphs
 
@@ -92,9 +98,9 @@ receives.
 | ID | Given | Then | Evidence |
 | --- | --- | --- | --- |
 | E01 | `--motion on`, at start | an intro effect runs, and finishes within 1.5 s | `intro_effect_finishes` |
-| E02 | a phase ends and the next waits | the popup enters with an effect, then its border pulses with a period of at least 1.5 s, under 3 flashes a second, until a key acts | `alert_pulse_is_slow_enough` |
-| E03 | the loop choosing its next wake-up | 33 ms while an effect runs; otherwise the next whole second of the time left, and never more than 250 ms | `wake_interval_follows_effects` |
-| E04 | `--motion off` | no effect ever runs; the popup and every screen appear without animation | `motion_off_runs_no_effects` |
+| E02 | a phase ends and the next waits | the Ready notice enters with an effect. Its amber caption or compact border pulses with a period of at least 1.5 s until a key acts | `alert_pulse_is_slow_enough`, `pulse_touches_only_the_alert_colour` |
+| E03 | the loop choosing its next wake-up | 33 ms while an effect runs, otherwise the next whole second of the time left and never more than 250 ms. Subtract time already spent on the frame and poll without blocking if overdue | `wake_interval_follows_effects`, `slow_draw_does_not_delay_a_due_bell_until_after_quit` |
+| E04 | `--motion off` | no effect runs and the landscape keeps its opening light and positions | `motion_off_runs_no_effects`, `landscape_tracks_phase_time_and_respects_motion` |
 | E05 | any effect at any terminal size, 0 × 0 included | no panic | `effects_render_in_tiny_terminals` |
 
 ## Terminal integration
@@ -119,11 +125,11 @@ receives.
 | ID | Given | Then | Evidence |
 | --- | --- | --- | --- |
 | M01 | quitting with `q`, Esc or Ctrl-C | normal screen back, cursor visible, typed characters echo again; exit 0 | manual check on Windows Terminal and one Linux terminal |
-| M02 | a terminal read or write failure while running | the terminal is restored first; then one line on stderr naming the failed step, followed by its cause; exit 1 | `run_error_names_step_then_cause`, and review: every return from the run loop passes one restore |
+| M02 | a terminal read or write failure while running | stop the loop immediately, attempt restoration, then report the failed step and cause on stderr and exit 1 | `run_error_names_step_then_cause`, `failed_bell_stops_before_another_frame_or_input` and review of the finish path |
 | M03 | a phase ends | the terminal sounds the one bell pomodoro writes (M09) | manual check, same terminals as M01, recording the terminal's bell setting |
 | M04 | the window is resized while running | the next frame fills the new size | manual check, same terminals as M01 |
-| M05 | restoring the terminal fails | its error is reported on stderr after any run error; exit 1 | review of the session's finish path |
-| M06 | the demonstrator in Windows Terminal | colours, emoji, block digits, dial, effects, title and taskbar progress look as designed | manual check by the owner |
+| M05 | clearing title and progress or restoring the terminal fails | attempt both in order. Report each failed step and cause on stderr after any run error, one line per failure. Exit 1 | `restore_failure_follows_run_failure`, `failed_farewell_still_restores_and_preserves_each_cause` and review of the session's finish path |
+| M06 | the demonstrator in Windows Terminal | colours, emoji, pixel digits, landscape, effects, title and taskbar progress look as designed | manual check by the owner |
 | M07 | the demonstrator in VS Code's terminal | the same, with emoji aligned; the title and progress only if the tab title settings include them | manual check by the owner |
 | M08 | the demonstrator in a Linux terminal | the same as M06, as far as that terminal supports | manual check by the owner |
 | M09 | a running phase reaches its end, including after a pause longer than the phase | the loop writes exactly one bell, at the phase end, and the next phase waits; paused time does not count | `loop_rings_one_bell_at_phase_end` |
@@ -135,9 +141,9 @@ receives.
 | V01 | Phase length | whole minutes 1 to 99 | defaults; the `--work`, `--short` and `--long` values | never zero, so progress is always defined; two digits of minutes on screen | `defaults_are_classic_pomodoro`, `accepts_bounds_and_leading_zeros`, `rejects_out_of_range_or_non_numeric`; review: private field, fallible construction is the only route |
 | V02 | Long-break interval `N` | 1 to 99 | default; the `--every` value | never zero, so the cycle always contains a work phase | as V01 |
 | V03 | Round `k` | 1 to `N` | timer transitions only | the work phase's position in the cycle; never grows past `N` | `cycle_follows_long_break_interval`, `break_shows_round_it_follows` |
-| V04 | Progress | 0 to 1 inclusive | computed from elapsed time and phase length only | the bar's precondition: ratatui panics on a ratio outside 0 to 1 | `progress_stays_within_unit_interval` |
+| V04 | Progress | 0 to 1 inclusive | computed from elapsed time and phase length only | bar lengths and the setting sun stay within the scene | `progress_stays_within_unit_interval` |
 | V05 | Elapsed time | 0 to `L` | clock readings passed to timer operations | never exceeds `L`, whatever the reading | `late_reading_ends_only_one_phase`, `clock_before_start_reads_as_no_elapsed_time` |
-| V06 | Timer state | Running, Paused, Ready | start, space, `s`, phase end | transitions only as T05, T06, T08, T11 | the tests of those rows |
+| V06 | Timer state | Running, Paused, Ready | start, space, `s`, phase end | transitions as T05, T06, T08, T10–T12. Only Ready carries the reason for waiting | the tests of those rows and D14 |
 | V07 | Phase | W, S, B | timer transitions only | order as T07 | `cycle_follows_long_break_interval` |
 | V08 | Command | start or pause, skip, quit | key presses only | mapping as K01 to K03 | the tests of those rows |
 | V09 | Colour tier | truecolor, 256, 16, none | `--color`, or detection as P01 | every drawn colour passes through the tier before it reaches the terminal | `frames_quantize_to_256`, `frames_quantize_to_16`, `no_color_keeps_modifiers` |
