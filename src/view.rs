@@ -29,14 +29,16 @@ pub(crate) fn render(
     appearance: Appearance,
     motion: Motion,
 ) {
+    let area = frame.area();
+    let compact = area.width < 48 || area.height < 16;
     let keys = terminal::keys(match timer.state() {
         State::Running => "pause",
         State::Paused => "resume",
-        State::Ready(_) => "start",
+        State::Ready(_) if compact => "start",
+        State::Ready(_) => "Start",
     });
 
-    let area = frame.area();
-    if area.width < 48 || area.height < 16 {
+    if compact {
         compact::render(frame, timer, now, appearance.glyphs, &keys);
         return;
     }
@@ -94,15 +96,73 @@ pub(crate) fn render(
         area.width - 2 * margin,
         footer_height,
     );
-    render_footer(
-        frame,
-        footer,
-        timer,
-        progress,
-        colors,
-        appearance.depth,
-        &keys,
-    );
+    match timer.state() {
+        State::Ready(_) => ready_footer(frame, footer, timer.phase(), colors, appearance, keys),
+        State::Running | State::Paused => render_footer(
+            frame,
+            footer,
+            timer,
+            progress,
+            colors,
+            appearance.depth,
+            &keys,
+        ),
+    }
+}
+
+/// A waiting phase has no elapsed time. Give its start action the centre
+/// of the footer, with a second line for the two alternative actions.
+fn ready_footer(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    phase: Phase,
+    colors: Palette,
+    appearance: Appearance,
+    keys: [(&str, &str); 3],
+) {
+    let [(space, start), (skip, skip_action), (quit, quit_action)] = keys;
+    let cap = if appearance.depth == theme::ColorDepth::None {
+        bold(colors.light).add_modifier(Modifier::REVERSED)
+    } else {
+        bold(colors.night).bg(colors.accent)
+    };
+    let key = |name: &str, style| Span::styled(format!(" {} ", name.to_ascii_uppercase()), style);
+    let label = phase_label(phase).to_ascii_lowercase();
+    let prompt = Line::from(vec![
+        key(space, cap),
+        Span::styled(format!("  {start} {label}"), bold(colors.light)),
+    ]);
+    let y = area.height / 2 - 2;
+    let primary = row(area, y, 0);
+    let width = u16::try_from(prompt.width()).unwrap_or(area.width);
+    let flank = area.width.saturating_sub(width) / 2;
+    let (rule, tip) = match appearance.glyphs {
+        GlyphTier::Ascii => ("-", "*"),
+        GlyphTier::Emoji | GlyphTier::Symbols => ("─", "◆"),
+    };
+    let length = flank.saturating_sub(3);
+    for i in 0..length {
+        let weight = u8::try_from(220 * u32::from(i) / u32::from(length)).unwrap_or(220);
+        let (symbol, color) = if i + 1 == length {
+            (tip, colors.accent)
+        } else {
+            (rule, theme::mix(colors.night, colors.mid, weight))
+        };
+        for x in [primary.left() + i, primary.right() - 1 - i] {
+            frame
+                .buffer_mut()
+                .set_string(x, primary.top(), symbol, Style::new().fg(color));
+        }
+    }
+    frame.render_widget(prompt.centered(), primary);
+    let secondary = bold(colors.light).bg(colors.mid);
+    let hints = Line::from(vec![
+        key(skip, secondary),
+        Span::styled(format!(" {skip_action}    "), bold(theme::DIM)),
+        key(quit, secondary),
+        Span::styled(format!(" {quit_action}"), bold(theme::DIM)),
+    ]);
+    frame.render_widget(hints.centered(), row(area, y + 2, 0));
 }
 
 fn render_footer(

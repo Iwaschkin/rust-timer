@@ -43,9 +43,10 @@ This supersedes the original dial, clock font, palette and large popup.
 - A sunset marks work, a crescent moon marks a short break and a full moon
   under an aurora marks a long break. The landscape follows elapsed time.
 - The clock and its shadow use a five by seven font on a half-cell grid.
-  The Ready caption keeps the loaded time visible and pulses amber.
-- The footer shows progress and, where space permits, the next phase and
-  its duration. Tall terminals keep the cycle ribbon.
+  The Ready caption keeps the loaded time visible and pulses amber. While
+  waiting, a centred Space prompt names the phase to start, above skip and quit.
+- During a phase the footer shows progress and, where space permits, the
+  next phase and its duration. Tall terminals keep the cycle ribbon.
 - Below 48 × 16, the compact text clock, phase borders and popup remain.
 
 ## Colour, emoji and motion everywhere

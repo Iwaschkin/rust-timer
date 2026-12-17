@@ -110,11 +110,12 @@ bell rings once for that phase and your key acts on the next one.
   scenery still and turns off the transitions and alert pulse.
 - **The header** shows the current round. A break keeps the number of the
   work phase it follows. The line above the clock shows the phase and state.
-  When a phase is ready, this line pulses amber. In a compact window a popup
-  announces it instead.
-- **The footer** shows progress and the available keys. The Space hint changes
-  between pause, resume and start. With enough room, the footer also shows
-  elapsed and total time and the next phase with its configured length.
+  When a phase is ready, this line pulses amber. A centred Space prompt names
+  the phase you'll start, with skip and quit underneath. In a compact window
+  a popup announces it instead.
+- **While running or paused**, the footer shows progress and the available
+  keys. The Space hint changes between pause and resume. With enough room,
+  you'll also see elapsed and total time and the next phase with its length.
   At 80 × 32 and above, a second bar shows the whole cycle if all the segments
   fit. Each segment's width reflects its duration.
 - **With colour off**, the landscape uses silhouettes and outlines. The phase

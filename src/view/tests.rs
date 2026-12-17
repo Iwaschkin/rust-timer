@@ -437,7 +437,11 @@ fn html(buffer: &Buffer) -> String {
             } else {
                 "normal"
             };
-            let (foreground, background) = (css(cell.fg, "#e6e9f2"), css(cell.bg, "#0c0c0c"));
+            let (mut foreground, mut background) =
+                (css(cell.fg, "#e6e9f2"), css(cell.bg, "#0c0c0c"));
+            if cell.modifier.contains(Modifier::REVERSED) {
+                std::mem::swap(&mut foreground, &mut background);
+            }
             // Terminals draw block elements as rectangles, not font glyphs, whose
             // edges leave hairlines between cells; paint them the same way.
             let (symbol, background) = match left_eighths(symbol) {
@@ -578,6 +582,8 @@ fn next_phase_uses_custom_cycle_and_lengths() -> Result<(), Box<dyn Error>> {
         |timer: &Timer| draw((80, 24), timer, now, TRUECOLOR_EMOJI).map(|frame| text(&frame));
     assert!(view(&timer)?.contains("Next   Long break  17:00"));
     assert_eq!(timer.apply(Event::Skip, now), Transition::Skipped);
+    assert!(view(&timer)?.contains("Start long break"));
+    assert_eq!(timer.apply(Event::Toggle, now), Transition::Started);
     assert!(view(&timer)?.contains("Next   Work  43:00"));
     assert_eq!(timer.apply(Event::Skip, now), Transition::Skipped);
     assert!(view(&timer)?.contains("ROUND  01 / 01"));
@@ -795,10 +801,9 @@ fn ready_announces_next_phase() -> Result<(), Box<dyn Error>> {
         "TIME'S UP",
         "SHORT BREAK READY",
         "ROUND  01 / 04",
-        "05:00 total",
-        "SPACE",
-        "start",
+        "SPACE   Start short break",
         "skip",
+        "quit",
     ] {
         assert!(shown.contains(wanted), "{wanted:?} in\n{shown}");
     }
@@ -811,6 +816,54 @@ fn ready_announces_next_phase() -> Result<(), Box<dyn Error>> {
     );
     assert!(count(&compact, |cell| cell.bg == theme::SHADOW) > 10);
     assert!(text(&compact).contains("5 min · round 1 of 4"));
+    Ok(())
+}
+
+#[test]
+fn ready_footer_focuses_on_the_loaded_phase_until_started() -> Result<(), Box<dyn Error>> {
+    let now = Instant::now();
+    for (skips, phase) in [(1, "short break"), (2, "work"), (7, "long break")] {
+        for size in [(48, 16), (61, 19), (80, 24), (132, 36)] {
+            let mut timer = skipped(skips, now);
+            for depth in [
+                ColorDepth::TrueColor,
+                ColorDepth::Ansi256,
+                ColorDepth::Ansi16,
+                ColorDepth::None,
+            ] {
+                let appearance = Appearance {
+                    depth,
+                    glyphs: GlyphTier::Ascii,
+                };
+                let buffer = draw_at_motion(size, &timer, now, appearance, Motion::Off)?;
+                let shown = text(&buffer);
+                for label in [
+                    format!("SPACE   Start {phase}"),
+                    "S  skip".into(),
+                    "Q  quit".into(),
+                ] {
+                    assert!(shown.contains(&label), "{label} at {size:?}\n{shown}");
+                }
+                for obsolete in ["elapsed", "total", "Next", "%"] {
+                    assert!(!shown.contains(obsolete), "{obsolete} at {size:?}\n{shown}");
+                }
+                let cap = rows(&buffer)
+                    .skip(usize::from(size.1) - 6)
+                    .flatten()
+                    .find(|c| c.symbol() == "P")
+                    .ok_or("missing Space key")?;
+                if depth == ColorDepth::None {
+                    assert!(cap.modifier.contains(Modifier::REVERSED));
+                } else {
+                    assert_ne!(cap.fg, cap.bg);
+                }
+            }
+            assert_eq!(timer.apply(Event::Toggle, now), Transition::Started);
+            let started = text(&draw(size, &timer, now, TRUECOLOR_EMOJI)?);
+            assert!(started.contains("0%") && started.contains("pause"));
+            assert!(!started.contains("Start "));
+        }
+    }
     Ok(())
 }
 
