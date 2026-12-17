@@ -66,6 +66,7 @@ a monotonic clock instant.
 | D14 | Ready after expiry or skip, including successive skips | the notice says “Time's up” after expiry and “Phase skipped” after a skip. The last advance determines the heading until the phase starts | `notice_explains_the_last_advance_until_started`, `rapid_keys_keep_popup_and_signals_in_step` |
 | D15 | running, paused or Ready at 36 × 10 | space offers pause, resume or start respectively. Skip and quit stay visible | `compact_keys_show_the_current_space_action_and_quit` |
 | D16 | any fraction of a second into a phase | elapsed labels count completed seconds. Together with the rounded-up countdown they add up to the phase length, including while paused | `elapsed_label_counts_completed_seconds_even_when_paused` |
+| D17 | Afterglow landscape | a cat visits the lookout in work round two at 80 × 24 or larger. Fireflies glow in the final fifth of work. The boat crosses during a short break. A shooting star appears once halfway through a long break. Pause freezes the scene and motion off keeps the opening positions | `lookout_cat_visits_round_two_and_blinks`, `cat_stands_out_against_the_sky_in_sixteen_colours`, `fireflies_glow_only_at_nightfall`, `sailboat_crosses_the_lake_over_the_configured_break`, `shooting_star_crosses_once_at_mid_break`, `landscape_details_use_only_phase_time` |
 
 ## Colour
 

@@ -63,8 +63,7 @@ pub(crate) fn render(
         frame.buffer_mut(),
         sky,
         landscape::Scene {
-            phase: timer.phase(),
-            paused: timer.state() == State::Paused,
+            timer,
             time: &time,
             progress,
             colors,

@@ -27,7 +27,7 @@ every child it spawns.
 | `glyphs` | glyph roles, the three tier tables, tier detection | `environment` |
 | `timer` | phases, rounds, states, transitions, remaining time, progress, the cycle's phase list | `settings` |
 | `view` | the three layouts and their composition, labels and the current space action | `timer`, `theme`, `glyphs`, `terminal` key list, ratatui widgets |
-| `view/landscape`, `view/clock` | Afterglow's half-cell pixels and scenery, the five by seven numeral font and drop shadows | `theme`, `motion`, `timer`, ratatui buffer |
+| `view/landscape`, `view/landscape/details`, `view/clock` | Afterglow's half-cell pixels and scenery, the five by seven numeral font and drop shadows | `theme`, `motion`, `timer`, ratatui buffer |
 | `view/bar`, `view/ribbon`, `view/compact`, `view/popup` | the phase bar, cycle ribbon, text layout and compact Ready notice | `theme`, `timer`, `glyphs`, ratatui |
 | `motion` | which effect runs on each transition, the effect manager, the wake-up interval | `timer`, tachyonfx, `theme`, ratatui buffer |
 | `terminal` | entering and restoring the terminal, keys, the bell, the window title, OSC 9;4 progress, synchronized output; `Host`, what the loop needs from outside, with `Session` as the live host and clock | ratatui's crossterm |
@@ -97,7 +97,7 @@ cannot prevent restoration or hide its error (M02, M05).
 | Value table | the range bound 99 and the default 25 | `src/settings.rs` | O2 |
 | Contract K01–K03 | `KeyCode`, `KeyModifiers`, `KeyEventKind` | `src/terminal.rs` | O3 |
 | Contract M01–M05, C09, I01–I04 | `try_init`, `try_restore`, event polling, `is_terminal`, the bell byte, escape sequences | `src/terminal.rs` | O4 |
-| Contract D01–D16 | `Gauge`, `Layout`, `Canvas`, the on-screen labels | `src/view` | O5 |
+| Contract D01–D17 | `Gauge`, `Layout`, `Canvas`, the on-screen labels | `src/view` | O5 |
 | Timer rows T01–T12, M09 | `Instant::now` | `src/terminal.rs`, the live host | O6 |
 | Direction rule above | `ratatui` | never in `settings`, `options`, `cli`, `timer`, `environment` | O7 |
 | Contract E01–E05 | `tachyonfx` | `src/motion.rs` | O8 |
@@ -223,6 +223,10 @@ outline the ridges and encode the two pixels with spaces and full or half blocks
 before the colour pass. Landscape time comes only from elapsed phase time.
 During work the sky turns indigo from 60% onwards. In the final fifth, windows
 light up along the far bank. A smaller landscape draws lights without houses.
+The lookout cat visits in the second work round. Fireflies appear at nightfall.
+Short breaks carry the boat across the lake. A shooting star crosses once at
+the midpoint of each long break. Quarter-second steps come from the same
+elapsed time as the countdown, so pausing or resizing preserves the scene.
 With motion off the clock and progress still advance against a fixed scene.
 Below 48 × 16, the text view keeps the compact Ready popup.
 

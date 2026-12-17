@@ -3,7 +3,7 @@
 A Pomodoro timer for the terminal. Work through a sunset, take a short break
 under a crescent moon, and watch the northern lights on a long break.
 
-![Afterglow at 80 columns by 24 rows. A fire lookout overlooks a lake at sunset. Round two is 29 percent complete, with 17:42 left and a five-minute short break next.](docs/images/work-running.png)
+![Afterglow at 80 columns by 24 rows. A cat sits on the lookout roof above a lake at sunset. Round two is 29 percent complete, with 17:42 left and a five-minute short break next.](docs/images/work-running.png)
 
 ## How it works
 
@@ -108,6 +108,11 @@ bell rings once for that phase and your key acts on the next one.
   across the water. On smaller landscapes you'll see just the lights.
   Pausing freezes the view and dims the clock. `--motion off` keeps the
   scenery still and turns off the transitions and alert pulse.
+- **Watch the lookout roof** in the second work round. At 80 × 24 or larger,
+  a cat sits beside the flag, blinking and flicking its tail. Fireflies come
+  out in the last fifth of every work phase. On short breaks, a sailboat
+  crosses the lake at the pace of your break. Halfway through a long break,
+  a single shooting star streaks across the upper left of the sky.
 - **The header** shows the current round. A break keeps the number of the
   work phase it follows. The line above the clock shows the phase and state.
   When a phase is ready, this line pulses amber. A centred Space prompt names

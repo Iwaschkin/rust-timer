@@ -34,6 +34,13 @@ pub(crate) const SHADOW: Color = Color::from_u32(0x0007_080C);
 pub(crate) const COTTAGE: Color = Color::from_u32(0x0021_1C43);
 pub(crate) const LAMPLIGHT: Color = Color::from_u32(0x00FF_DD8D);
 pub(crate) const FIRELIGHT: Color = Color::from_u32(0x00FA_9872);
+/// The lookout cat needs its own shade in a 16-colour sky.
+pub(crate) const FUR: Color = Color::from_u32(0x000D_1026);
+/// Small highlights in the landscape.
+pub(crate) const AMBER_EYES: Color = Color::from_u32(0x00FF_D886);
+pub(crate) const PENNANT: Color = Color::from_u32(0x00FF_695B);
+pub(crate) const STARDUST: Color = Color::from_u32(0x00FF_FFED);
+pub(crate) const FIREFLY: Color = Color::from_u32(0x00FF_EF90);
 
 /// Sky gradient, receding silhouettes and lights, from the zenith down.
 #[derive(Clone, Copy)]
@@ -205,7 +212,8 @@ fn fit(color: Color, depth: ColorDepth) -> Color {
 /// The palette's own 256-colour and 16-colour choices, which keep its contrast
 /// (research 6.5 and 6.6). Other colours, from gradients and effects, take the
 /// nearest match.
-const PALETTE: [(Color, u8, Color); 11] = [
+const PALETTE: [(Color, u8, Color); 12] = [
+    (FUR, 232, Color::DarkGray),
     (BACKGROUND, 233, Color::Black),
     (SURFACE, 234, Color::Black),
     (TRACK, 237, Color::Black),

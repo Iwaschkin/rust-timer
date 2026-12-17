@@ -328,6 +328,8 @@ fn preview_screens() -> Result<(), Box<dyn Error>> {
     );
     let mut long = skipped(7, base);
     assert_eq!(long.apply(Event::Toggle, base), Transition::Started);
+    let mut meteor = skipped(7, base);
+    assert_eq!(meteor.apply(Event::Toggle, base), Transition::Started);
     let mut short = skipped(1, base);
     assert_eq!(short.apply(Event::Toggle, base), Transition::Started);
     let named = [
@@ -336,6 +338,7 @@ fn preview_screens() -> Result<(), Box<dyn Error>> {
         ("short-ready", expired, base + WORK_LENGTH),
         ("short-running", short, base + Duration::from_secs(196)),
         ("long-running", long, later),
+        ("long-star", meteor, base + Duration::from_secs(451)),
         (
             "work-dusk",
             Timer::start(Settings::default(), base),
@@ -724,6 +727,197 @@ fn nightfall_lights_the_shore_in_the_last_fifth_of_work() -> Result<(), Box<dyn 
         assert_eq!(rest.apply(Event::Toggle, base), Transition::Started);
         check_lamps(&rest, base + rest.length() * 99 / 100, Motion::On, 0)?;
     }
+    Ok(())
+}
+
+/// Half-cell coordinates of an ink in a rendered landscape.
+fn dots(buffer: &Buffer, ink: Color) -> Vec<(usize, usize)> {
+    let mut points = Vec::new();
+    for (row, cells) in rows(buffer).enumerate() {
+        for (x, cell) in cells.iter().enumerate() {
+            for (half, color) in [cell.fg, cell.bg].into_iter().enumerate() {
+                if color == ink {
+                    points.push((x, 2 * row + half));
+                }
+            }
+        }
+    }
+    points
+}
+
+#[test]
+fn lookout_cat_visits_round_two_and_blinks() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    for skips in [0, 2, 4] {
+        let mut timer = skipped(skips, base);
+        if skips != 0 {
+            assert_eq!(timer.apply(Event::Toggle, base), Transition::Started);
+        }
+        for size in [(48, 16), (80, 24), (96, 30), (132, 36)] {
+            let frame = draw(size, &timer, base, TRUECOLOR_EMOJI)?;
+            let eyes = dots(&frame, theme::AMBER_EYES);
+            if skips == 2 && size.0 >= 80 {
+                assert_eq!(eyes.len(), 2, "{size:?}");
+                let blink = draw(
+                    size,
+                    &timer,
+                    base + Duration::from_secs(17),
+                    TRUECOLOR_EMOJI,
+                )?;
+                assert!(dots(&blink, theme::AMBER_EYES).is_empty());
+                let open = draw(
+                    size,
+                    &timer,
+                    base + Duration::from_millis(17_500),
+                    TRUECOLOR_EMOJI,
+                )?;
+                assert_eq!(dots(&open, theme::AMBER_EYES), eyes);
+            } else {
+                assert!(eyes.is_empty());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn sailboat_crosses_the_lake_over_the_configured_break() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    for length in ["1", "5", "99"] {
+        let mut timer = Timer::start(
+            Settings {
+                short_break: length.parse()?,
+                ..Settings::default()
+            },
+            base,
+        );
+        assert_eq!(timer.apply(Event::Skip, base), Transition::Skipped);
+        assert_eq!(timer.apply(Event::Toggle, base), Transition::Started);
+        for size in [(48, 16), (80, 24), (96, 30), (132, 36)] {
+            let width = usize::from(size.0);
+            let flag = |percent| -> Result<_, Box<dyn Error>> {
+                let frame = draw(
+                    size,
+                    &timer,
+                    base + timer.length() * percent / 100,
+                    TRUECOLOR_EMOJI,
+                )?;
+                let (x, y) = dots(&frame, theme::PENNANT)
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| format!("missing pennant at {size:?}, {percent}%"))?;
+                assert!(y > usize::from(size.1), "flag above lake at {size:?}");
+                Ok(x)
+            };
+            let (left, middle, right) = (flag(0)?, flag(50)?, flag(99)?);
+            assert!(left >= width / 2 && left < middle && middle < right && right < width * 5 / 6);
+            assert!((2 * middle).abs_diff(left + right) <= 2);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn shooting_star_crosses_once_at_mid_break() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    for length in ["1", "15", "99"] {
+        let mut timer = Timer::start(
+            Settings {
+                long_break: length.parse()?,
+                ..Settings::default()
+            },
+            base,
+        );
+        for _ in 0..7 {
+            assert_eq!(timer.apply(Event::Skip, base), Transition::Skipped);
+        }
+        assert_eq!(timer.apply(Event::Toggle, base), Transition::Started);
+        let mid = base + timer.length() / 2;
+        for size in [(48, 16), (80, 24), (96, 30)] {
+            let star = |now| -> Result<_, Box<dyn Error>> {
+                Ok(dots(
+                    &draw(size, &timer, now, TRUECOLOR_EMOJI)?,
+                    theme::STARDUST,
+                ))
+            };
+            assert!(star(mid - Duration::from_millis(1))?.is_empty());
+            let start = star(mid)?;
+            let later = star(mid + Duration::from_millis(750))?;
+            let ([(x0, y0)], [(x1, y1)]) = (start.as_slice(), later.as_slice()) else {
+                return Err(format!("missing star at {size:?}").into());
+            };
+            assert!(x1 < x0 && y1 > y0);
+            assert!(star(mid + Duration::from_secs(5))?.is_empty());
+            assert!(star(mid + timer.length() / 3)?.is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn fireflies_glow_only_at_nightfall() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    let timer = Timer::start(Settings::default(), base);
+    for size in [(48, 16), (80, 24), (96, 30)] {
+        let lights = |now| -> Result<_, Box<dyn Error>> {
+            Ok(dots(
+                &draw(size, &timer, now, TRUECOLOR_EMOJI)?,
+                theme::FIREFLY,
+            ))
+        };
+        assert!(lights(base + WORK_LENGTH * 3 / 4)?.is_empty());
+        let dusk = base + WORK_LENGTH - Duration::from_secs(12);
+        let sparks = lights(dusk)?;
+        assert!(!sparks.is_empty(), "{size:?}");
+        assert_ne!(lights(dusk + Duration::from_secs(2))?, sparks);
+    }
+    Ok(())
+}
+
+#[test]
+fn landscape_details_use_only_phase_time() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    for (skips, second, ink) in [
+        (2, 17, theme::AMBER_EYES),
+        (2, 1488, theme::FIREFLY),
+        (1, 150, theme::PENNANT),
+        (7, 451, theme::STARDUST),
+    ] {
+        let mut timer = skipped(skips, base);
+        assert_eq!(timer.apply(Event::Toggle, base), Transition::Started);
+        let now = base + Duration::from_secs(second);
+        let later = now + Duration::from_secs(33);
+        let size = (96, 30);
+        let opening = draw(size, &timer, base, TRUECOLOR_EMOJI)?;
+        let running = draw(size, &timer, now, TRUECOLOR_EMOJI)?;
+        let still = draw_at_motion(size, &timer, now, TRUECOLOR_EMOJI, Motion::Off)?;
+        assert_ne!(dots(&opening, ink), dots(&running, ink));
+        assert_eq!(dots(&opening, ink), dots(&still, ink));
+        assert_eq!(timer.apply(Event::Toggle, now), Transition::Paused);
+        let frozen = draw(size, &timer, now, TRUECOLOR_EMOJI)?;
+        assert_eq!(dots(&frozen, ink), dots(&running, ink));
+        assert_eq!(frozen, draw(size, &timer, later, TRUECOLOR_EMOJI)?);
+        assert_eq!(timer.apply(Event::Toggle, later), Transition::Resumed);
+        assert_eq!(running, draw(size, &timer, later, TRUECOLOR_EMOJI)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn cat_stands_out_against_the_sky_in_sixteen_colours() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    let mut timer = skipped(2, base);
+    assert_eq!(timer.apply(Event::Toggle, base), Transition::Started);
+    let appearance = Appearance {
+        depth: ColorDepth::Ansi16,
+        ..TRUECOLOR_EMOJI
+    };
+    let frame = draw((80, 24), &timer, base, appearance)?;
+    let sky = frame.cell((3, 4)).ok_or("sky")?;
+    let face = frame.cell((7, 4)).ok_or("face")?;
+    let eye = frame.cell((6, 4)).ok_or("eye")?;
+    assert_ne!(face.bg, sky.bg);
+    assert_ne!(eye.bg, face.bg);
     Ok(())
 }
 

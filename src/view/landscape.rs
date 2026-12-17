@@ -2,17 +2,19 @@
 //! lookout and clock are drawn at the terminal's own resolution so their
 //! proportions survive a resize. Two square pixels fit in one terminal cell.
 
+mod details;
+
 use super::clock;
 use crate::motion::Motion;
 use crate::theme::{self, ColorDepth, Palette};
-use crate::timer::{Phase, Progress};
+use crate::timer::{Phase, Progress, State, Timer};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Color;
+use std::time::Duration;
 
 pub(super) struct Scene<'a> {
-    pub(super) phase: Phase,
-    pub(super) paused: bool,
+    pub(super) timer: &'a Timer,
     pub(super) time: &'a str,
     pub(super) progress: Progress,
     pub(super) colors: Palette,
@@ -34,12 +36,8 @@ impl Pixels<'_> {
     pub(super) fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: Color) {
         for j in y.max(0)..(y + h).min(self.height) {
             for i in x.max(0)..(x + w).min(self.width) {
-                if let Some(cell) = self.cell(i, j / 2) {
-                    if j % 2 == 0 {
-                        cell.fg = color;
-                    } else {
-                        cell.bg = color;
-                    }
+                if let Some(pixel) = self.pixel(i, j) {
+                    *pixel = color;
                 }
             }
         }
@@ -52,6 +50,15 @@ impl Pixels<'_> {
         ))
     }
 
+    fn pixel(&mut self, x: i32, y: i32) -> Option<&mut Color> {
+        let cell = self.cell(x, y / 2)?;
+        Some(if y % 2 == 0 {
+            &mut cell.fg
+        } else {
+            &mut cell.bg
+        })
+    }
+
     /// Keep bright clouds and mountain tops from merging with the numbers.
     /// Feather the mask outward at the edges of the clock.
     fn shade(&mut self, side: i32, scale: i32, p: Palette, mono: bool) {
@@ -62,13 +69,8 @@ impl Pixels<'_> {
                 let dx = (side - x).max(x - (self.width - side)).max(0);
                 let dy = (top - y).max(y - bottom).max(0);
                 let distance = dx + dy;
-                let Some(cell) = self.cell(x, y / 2) else {
+                let Some(pixel) = self.pixel(x, y) else {
                     continue;
-                };
-                let pixel = if y % 2 == 0 {
-                    &mut cell.fg
-                } else {
-                    &mut cell.bg
                 };
                 if mono {
                     if distance <= 1 {
@@ -125,11 +127,8 @@ pub(super) fn render(buffer: &mut Buffer, area: Rect, scene: Scene<'_>) {
     let sky = Sky::new(&scene, &canvas, side);
     let p = theme::nightfall(scene.colors, sky.twilight);
     for x in 0..canvas.width {
-        let u = x * 96 / canvas.width;
         for row in 0..canvas.height / 2 {
-            let pixel = |y| sky.pixel(x, y, u, y * 46 / canvas.height, p);
-            let top = pixel(row * 2);
-            let bottom = pixel(row * 2 + 1);
+            let (top, bottom) = sky.background(&canvas, x, row, p);
             if let Some(cell) = canvas.cell(x, row) {
                 cell.set_fg(top).set_bg(bottom);
             }
@@ -142,11 +141,20 @@ pub(super) fn render(buffer: &mut Buffer, area: Rect, scene: Scene<'_>) {
     if sky.twilight > 0 {
         village(&mut canvas, &sky, p);
     }
-    if scene.large {
-        lookout(&mut canvas, side, scene.colors, mono);
-    }
+    // Feather the backdrop before adding the foreground silhouettes and lights.
     canvas.shade(side, scale, p, mono);
-    let ink = if scene.paused {
+    if scene.large {
+        lookout(&mut canvas, side, scene.colors, &sky, scene.timer.round());
+    }
+    match sky.phase {
+        Phase::Work => details::fireflies(&mut canvas, &sky, p),
+        Phase::ShortBreak => details::sailboat(&mut canvas, &sky, p, scene.large),
+        Phase::LongBreak => {
+            let midpoint = ticks(scene.timer.length() / 2);
+            details::shooting_star(&mut canvas, &sky, p, side, sky.ticks - midpoint);
+        }
+    }
+    let ink = if scene.timer.state() == State::Paused {
         theme::mix(p.light, p.dark, 30)
     } else {
         p.light
@@ -162,13 +170,19 @@ pub(super) fn render(buffer: &mut Buffer, area: Rect, scene: Scene<'_>) {
     sky.stars(&mut canvas, side, p);
 }
 
+/// One step per idle frame, independent of how often the terminal repaints.
+fn ticks(elapsed: Duration) -> i32 {
+    i32::try_from(elapsed.as_millis() / 250).unwrap_or(0)
+}
+
 /// A pure function of the phase clock. Pausing freezes every moving part.
 /// With motion disabled the entire scene keeps its opening light.
 struct Sky {
     phase: Phase,
     mono: bool,
+    ticks: i32,
     seconds: i32,
-    dusk: i32,
+    percent: i32,
     twilight: u8,
     fraction: f64,
     cx: i32,
@@ -178,9 +192,10 @@ struct Sky {
 
 impl Sky {
     fn new(scene: &Scene<'_>, canvas: &Pixels<'_>, side: i32) -> Self {
-        let (seconds, dusk, fraction) = match scene.motion {
+        let phase = scene.timer.phase();
+        let (ticks, percent, fraction) = match scene.motion {
             Motion::On => (
-                i32::try_from(scene.progress.elapsed().as_secs()).unwrap_or(0),
+                ticks(scene.progress.elapsed()),
                 i32::try_from(scene.progress.scaled(100)).unwrap_or(0),
                 scene.progress.ratio(),
             ),
@@ -191,27 +206,34 @@ impl Sky {
         let radius = (canvas.height * 9 / 46).min((side - 2) / 2).max(2);
         let cx = canvas.width - (canvas.width * 13 / 96).clamp(radius + 1, side - radius - 1);
         // The last two fifths of Work take the sky from sunset to indigo.
-        let twilight = if scene.phase == Phase::Work && scene.motion == Motion::On {
+        let twilight = if phase == Phase::Work && scene.motion == Motion::On {
             let fifths = scene.progress.scaled(5 * 255);
             u8::try_from(fifths.saturating_sub(3 * 255) / 2).unwrap_or(u8::MAX)
         } else {
             0
         };
-        let altitude = match scene.phase {
-            Phase::Work => 21 + dusk / 10 + i32::from(twilight) * 5 / 255,
-            Phase::ShortBreak | Phase::LongBreak => 24 - dusk / 16,
+        let altitude = match phase {
+            Phase::Work => 21 + percent / 10 + i32::from(twilight) * 5 / 255,
+            Phase::ShortBreak | Phase::LongBreak => 24 - percent / 16,
         };
         Self {
-            phase: scene.phase,
+            phase,
             mono: scene.depth == ColorDepth::None,
-            seconds,
-            dusk,
+            ticks,
+            seconds: ticks / 4,
+            percent,
             twilight,
             fraction,
             cx,
             cy: (canvas.height * altitude / 46).max(8 + radius),
             radius,
         }
+    }
+
+    fn background(&self, canvas: &Pixels<'_>, x: i32, row: i32, p: Palette) -> (Color, Color) {
+        let u = x * 96 / canvas.width;
+        let pixel = |y| self.pixel(x, y, u, y * 46 / canvas.height, p);
+        (pixel(row * 2), pixel(row * 2 + 1))
     }
 
     fn pixel(&self, x: i32, y: i32, u: i32, v: i32, p: Palette) -> Color {
@@ -255,7 +277,7 @@ impl Sky {
             _ => theme::mix(p.low, p.haze, weight((v - 29) * 255 / 7)),
         };
         // The setting sun darkens the sky, leaving the band of light on the horizon.
-        let fade = (self.dusk - 30).max(0) * (36 - v).min(15) / 7;
+        let fade = (self.percent - 30).max(0) * (36 - v).min(15) / 7;
         color = theme::mix(
             color,
             p.top,
@@ -286,7 +308,12 @@ impl Sky {
                     continue;
                 }
                 let pulse = ((self.seconds + x + y) % 8 - 4).abs();
+                // A text star takes both half-pixels. Leave the foreground intact.
+                let sky = self.background(canvas, x, y, p);
                 if let Some(cell) = canvas.cell(x, y) {
+                    if (cell.fg, cell.bg) != sky {
+                        continue;
+                    }
                     let star = if noise(x, y) > 210 { "+" } else { "·" };
                     let light = theme::mix(p.light, p.mid, weight(pulse * 32));
                     cell.set_symbol(star).set_fg(light);
@@ -480,7 +507,8 @@ fn pine(canvas: &mut Pixels<'_>, x: i32, base: i32, h: i32, color: Color) {
     }
 }
 
-fn lookout(canvas: &mut Pixels<'_>, side: i32, p: Palette, mono: bool) {
+fn lookout(canvas: &mut Pixels<'_>, side: i32, p: Palette, sky: &Sky, round: u8) {
+    let mono = sky.mono;
     let width = canvas.width;
     let height = canvas.height;
     let dark = if mono { p.light } else { p.dark };
@@ -523,5 +551,17 @@ fn lookout(canvas: &mut Pixels<'_>, side: i32, p: Palette, mono: bool) {
         canvas.rect(x - 1 - j * 2, deck - 6 + j, 3 + j * 4, 1, timber);
     }
     canvas.rect(x - 3, deck - 9, 1, 5, timber);
-    canvas.rect(x - 2, deck - 9, 3, 1, p.accent);
+    if sky.phase == Phase::Work && round == 2 {
+        canvas.rect(x - 6, deck - 9, 3, 1, p.accent);
+        details::cat(
+            canvas,
+            sky.ticks,
+            x,
+            deck - 6,
+            if mono { timber } else { theme::FUR },
+            if mono { p.night } else { theme::AMBER_EYES },
+        );
+    } else {
+        canvas.rect(x - 2, deck - 9, 3, 1, p.accent);
+    }
 }
