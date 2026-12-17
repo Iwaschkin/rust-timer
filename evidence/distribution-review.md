@@ -1,7 +1,7 @@
 # Portable packages review
 
-Based on `d0df4b1`. Windows x64 with Rust 1.100.1, Linux x64 cross-build
-and Ubuntu under WSL for runtime checks. Both packages are unsigned.
+Tested `f320b62` on Windows x64 with Rust 1.100.1. Cross-built for Linux x64
+and ran the extracted binary on Ubuntu under WSL. Both packages are unsigned.
 
 | Local command | Exit | Evidence |
 | --- | --- | --- |
@@ -25,15 +25,16 @@ for the deliberate dependencies. O1 now covers the version flag. No lint
 relaxations. The packaging workflow reuses quality checks and uploads
 artifacts for review with read-only repository permissions. No publication.
 
-The original version flag test failed before clap was given the version.
-With NO_COLOR set, the Windows package first emitted no RGB for explicit
-truecolour. Crossterm reapplied its environment policy after tier selection.
-Configuring the backend with the resolved tier fixed this. Bounded tests of
-the extracted programs on Windows and Ubuntu at a pseudo-terminal confirmed
-default monochrome, explicit RGB, successful quit and alternate-screen exit.
-The Ubuntu test needed a terminal size set explicitly. Neither final binary
-contained the local Windows user directory after remapping compiler paths.
+The version test failed until clap received the version. Crossterm reapplied
+NO_COLOR until we set the backend to the selected colour depth. Bounded
+pseudo-terminal tests of both packages confirmed default monochrome under
+NO_COLOR, explicit RGB, clean quit and alternate-screen exit. Path remapping
+kept the local Windows user directory out of both binaries.
 
-Hosted CI, Linux-native compilation, desktop menu integration and signing
-were not run. Human M01, M03, M04 and M06–M08 checks remain open on both
-platforms. The dependency inventory check does not replace licence review.
+## Hosted checks
+
+[Rust quality](https://github.com/Iwaschkin/rust-timer/actions/runs/49978437561) passed on manual dispatch for `f320b62`. Linux ran the full suite.
+Windows debug tests and release build, both advisory scans, the gate and [CodeQL](https://github.com/Iwaschkin/rust-timer/actions/runs/49978243288) passed.
+
+Hosted packaging, desktop integration, signing, licence review and human
+checks M01, M03, M04 and M06–M08 on both platforms remain open.
