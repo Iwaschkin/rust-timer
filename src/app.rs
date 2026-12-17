@@ -7,9 +7,9 @@
 use crate::motion::{self, Choreography, Cue, Motion};
 use crate::options::Appearance;
 use crate::settings::Settings;
-use crate::terminal::{self, Command, Host, RunFailure, Session, Taskbar, TerminalError};
+use crate::terminal::{Command, Host, RunFailure, Session, Taskbar, TerminalError};
 use crate::theme;
-use crate::timer::{Phase, State, Timer};
+use crate::timer::{Event, State, Timer};
 use crate::view;
 use std::time::{Duration, Instant};
 
@@ -47,17 +47,20 @@ fn run_loop(
     choreography.cue(Cue::Start);
     let mut signals = Signals::default();
     let mut last_frame = started;
+    let mut event = Event::Tick;
     loop {
         let now = host.now();
-        let before = (timer.phase(), timer.state());
-        if timer.tick(now) {
+        let transition = timer.apply(event, now);
+        if transition.ended() {
             host.ring_bell()?;
         }
-        cue(&mut choreography, before, &timer);
+        if let Some(cue) = motion::cue_for(transition) {
+            choreography.cue(cue);
+        }
         let elapsed = now.saturating_duration_since(last_frame);
         last_frame = now;
         host.draw(|frame| {
-            view::render(frame, &timer, now, appearance, &terminal::KEYS);
+            view::render(frame, &timer, now, appearance);
             choreography.render(elapsed, frame.buffer_mut());
             theme::quantize(frame.buffer_mut(), appearance.depth);
         })?;
@@ -67,32 +70,20 @@ fn run_loop(
         if let Some(progress) = signals.taskbar(taskbar(&timer, now), now) {
             host.set_taskbar(progress)?;
         }
-        let wait = motion::wake_interval(
+        let interval = motion::wake_interval(
             choreography.running(),
             timer.state() == State::Running,
             timer.remaining(now),
         );
-        let Some(command) = host.next_command(wait)? else {
-            continue;
+        // Drawing and signalling spend part of this frame's budget. Even when
+        // overdue, poll once without blocking so queued keys still take effect.
+        let wait = interval.saturating_sub(host.now().saturating_duration_since(now));
+        event = match host.next_command(wait)? {
+            None => Event::Tick,
+            Some(Command::StartPause) => Event::Toggle,
+            Some(Command::Skip) => Event::Skip,
+            Some(Command::Quit) => return Ok(()),
         };
-        let now = host.now();
-        let before = (timer.phase(), timer.state());
-        let ended = match command {
-            Command::StartPause => timer.toggle(now),
-            Command::Skip => timer.skip(now),
-            Command::Quit => return Ok(()),
-        };
-        if ended {
-            host.ring_bell()?;
-        }
-        cue(&mut choreography, before, &timer);
-    }
-}
-
-/// Starts whatever effect the change from `before` to the timer's state calls for.
-fn cue(choreography: &mut Choreography, before: (Phase, State), timer: &Timer) {
-    if let Some(cue) = motion::cue_for(before, (timer.phase(), timer.state())) {
-        choreography.cue(cue);
     }
 }
 
@@ -102,7 +93,7 @@ fn taskbar(timer: &Timer, now: Instant) -> Taskbar {
     match timer.state() {
         State::Running => Taskbar::Running(percent),
         State::Paused => Taskbar::Paused(percent),
-        State::Ready => Taskbar::Waiting,
+        State::Ready(_) => Taskbar::Waiting,
     }
 }
 

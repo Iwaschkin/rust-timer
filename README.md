@@ -18,6 +18,7 @@ shows the current phase as a progress bar with the time left.
 - **The time left** is shown in large block digits as minutes and seconds, rounded
   up, so it reads `00:00` only when the phase is over. A dial of braille dots and a
   bar that fills in eighths of a cell show how much of the phase has passed.
+  The label under the bar counts completed seconds.
 - **Motion:** the screen assembles itself when the program opens, a phase that
   starts coalesces into view, and the popup drops in and its amber frame pulses
   slowly, about once every two seconds, until you press a key. `--motion off`
@@ -108,6 +109,10 @@ the Linux console, which gets plain ASCII.
 
 Keys work with or without Shift. Any other key does nothing.
 
+The popup says **Time's up** when a phase finishes and **Phase skipped** when
+you skip one. If a phase has just finished when you press Space or `s`, the
+bell rings once for that phase and your key acts on the next one.
+
 ### The screen
 
 - **The header** shows a tomato for each work phase done in this cycle, a circle
@@ -120,7 +125,8 @@ Keys work with or without Shift. Any other key does nothing.
   digits (dimmed while paused), the bar with the time passed out of the phase
   length, and the ribbon: one segment per phase of the cycle, as wide as the phase
   is long, filled as the cycle goes on.
-- **The keys** are along the bottom.
+- **The keys** are along the bottom. The Space hint changes between pause,
+  resume and start. The Ready popup also lists skip and quit.
 
 Quitting ends the run. Nothing is saved, and the next run starts again at round 1.
 
@@ -145,8 +151,9 @@ error: the argument '--work <MIN>' cannot be used multiple times
 
 Every other message starts with `pomodoro:` and fits on one line. A terminal
 failure names the step that failed, then the system's reason, for example
-`pomodoro: could not draw the screen: ...`. The terminal is restored before the
-message is printed.
+`pomodoro: could not draw the screen: ...`. The program attempts to restore the
+terminal before printing errors. If clearing the title and progress or restoring
+the terminal fails, each failure appears on its own line after any run error.
 
 ## Troubleshooting
 
@@ -185,5 +192,6 @@ message is printed.
 
 [AGENTS.md](AGENTS.md) has the checks to run before a change is done. It is built
 on the `rust-quality-baseline` skill, with `cargo xtask check` as the main one.
-The intended behaviour, and the test that covers each rule, are in
-[docs/plan/](docs/plan/).
+See the [timer transitions](docs/plan/plan.md#timer-transitions) and the
+[behaviour contract](docs/plan/behaviour-contract.md) for the test covering each
+rule.

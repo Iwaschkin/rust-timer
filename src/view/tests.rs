@@ -3,9 +3,8 @@ use crate::glyphs::GlyphTier;
 use crate::motion::{Choreography, Cue, Motion};
 use crate::options::Appearance;
 use crate::settings::Settings;
-use crate::terminal::KEYS;
 use crate::theme::{self, ColorDepth};
-use crate::timer::{Phase, Timer};
+use crate::timer::{Event, Phase, Timer, Transition};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -28,7 +27,7 @@ fn draw(
 ) -> Result<Buffer, Box<dyn Error>> {
     let mut terminal = Terminal::new(TestBackend::new(size.0, size.1))?;
     terminal.draw(|frame| {
-        render(frame, timer, now, appearance, &KEYS);
+        render(frame, timer, now, appearance);
         theme::quantize(frame.buffer_mut(), appearance.depth);
     })?;
     Ok(terminal.backend().buffer().clone())
@@ -70,7 +69,7 @@ fn drawn(row: &[ratatui::buffer::Cell]) -> impl Iterator<Item = &ratatui::buffer
 fn skipped(count: usize, now: Instant) -> Timer {
     let mut timer = Timer::start(Settings::default(), now);
     for _ in 0..count {
-        assert!(!timer.skip(now));
+        assert_eq!(timer.apply(Event::Skip, now), Transition::Skipped);
     }
     timer
 }
@@ -79,7 +78,10 @@ fn skipped(count: usize, now: Instant) -> Timer {
 fn scenes(now: Instant) -> Vec<Timer> {
     let running = Timer::start(Settings::default(), now);
     let mut paused = Timer::start(Settings::default(), now);
-    assert!(!paused.toggle(now + Duration::from_secs(90)));
+    assert_eq!(
+        paused.apply(Event::Toggle, now + Duration::from_secs(90)),
+        Transition::Paused
+    );
     vec![running, paused, skipped(1, now), skipped(7, now)]
 }
 
@@ -132,14 +134,22 @@ fn frame_shows_phase_state_round_and_keys() -> Result<(), Box<dyn Error>> {
     let base = Instant::now();
     let mut timer = Timer::start(Settings::default(), base);
     let running = text(&draw((60, 10), &timer, base, TRUECOLOR_EMOJI)?);
-    let mut expected = vec!["Work", "Running", "Round 1 of 4", "25:00"];
-    for (key, action) in KEYS {
-        expected.extend([key, action]);
-    }
-    for wanted in expected {
+    for wanted in [
+        "Work",
+        "Running",
+        "Round 1 of 4",
+        "25:00",
+        "space",
+        "pause",
+        "skip",
+        "quit",
+    ] {
         assert!(running.contains(wanted), "{wanted:?} in\n{running}");
     }
-    assert!(!timer.toggle(base + Duration::from_secs(61)));
+    assert_eq!(
+        timer.apply(Event::Toggle, base + Duration::from_secs(61)),
+        Transition::Paused
+    );
     let paused = text(&draw(
         (60, 10),
         &timer,
@@ -284,9 +294,9 @@ fn preview_screens() -> Result<(), Box<dyn Error>> {
     let base = Instant::now();
     let later = base + Duration::from_secs(7 * 60 + 18);
     let mut running = skipped(2, base);
-    assert!(!running.toggle(base));
+    assert_eq!(running.apply(Event::Toggle, base), Transition::Started);
     let mut paused = Timer::start(Settings::default(), base);
-    assert!(!paused.toggle(later));
+    assert_eq!(paused.apply(Event::Toggle, later), Transition::Paused);
     let named = [
         ("work-running", running, later),
         ("work-paused", paused, later),
@@ -347,7 +357,7 @@ fn draw_moving(
 ) -> Result<Buffer, Box<dyn Error>> {
     let mut terminal = Terminal::new(TestBackend::new(100, 30))?;
     terminal.draw(|frame| {
-        render(frame, timer, now, TRUECOLOR_EMOJI, &KEYS);
+        render(frame, timer, now, TRUECOLOR_EMOJI);
         choreography.render(Duration::from_millis(step), frame.buffer_mut());
         theme::quantize(frame.buffer_mut(), ColorDepth::TrueColor);
     })?;
@@ -605,7 +615,7 @@ fn dial_arc_follows_progress() -> Result<(), Box<dyn Error>> {
 fn ribbon_shows_the_cycle() -> Result<(), Box<dyn Error>> {
     let base = Instant::now();
     let mut timer = skipped(2, base);
-    assert!(!timer.toggle(base));
+    assert_eq!(timer.apply(Event::Toggle, base), Transition::Started);
     let segments: Vec<_> = timer.segments().collect();
     assert_eq!(segments.len(), 8);
     let widths: Vec<u16> = super::ribbon::widths(timer.segments(), 67)
@@ -660,7 +670,10 @@ fn ribbon_shows_the_cycle() -> Result<(), Box<dyn Error>> {
 #[test]
 fn ready_popup_announces_next_phase() -> Result<(), Box<dyn Error>> {
     let base = Instant::now();
-    let buffer = draw((80, 24), &skipped(1, base), base, TRUECOLOR_EMOJI)?;
+    let mut timer = Timer::start(Settings::default(), base);
+    let end = base + WORK_LENGTH;
+    assert_eq!(timer.apply(Event::Tick, end), Transition::Elapsed);
+    let buffer = draw((80, 24), &timer, end, TRUECOLOR_EMOJI)?;
     let shown = text(&buffer);
     for wanted in [
         "Time's up",
@@ -693,10 +706,89 @@ fn ready_popup_announces_next_phase() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn popup_explains_the_last_advance_until_started() -> Result<(), Box<dyn Error>> {
+    let now = Instant::now();
+    let mut timer = skipped(1, now);
+    let later = now + WORK_LENGTH;
+    assert_eq!(timer.apply(Event::Tick, later), Transition::Unchanged);
+    let plain = Appearance {
+        glyphs: GlyphTier::Ascii,
+        depth: ColorDepth::None,
+    };
+    for (size, appearance) in [
+        ((36, 10), plain),
+        ((48, 16), TRUECOLOR_EMOJI),
+        ((80, 24), TRUECOLOR_EMOJI),
+    ] {
+        let shown = text(&draw(size, &timer, later, appearance)?);
+        assert!(shown.contains("Phase skipped"), "{shown}");
+        assert!(!shown.contains("Time's up"), "{shown}");
+        assert!(shown.contains("Short break is ready"), "{shown}");
+    }
+    assert_eq!(timer.apply(Event::Toggle, later), Transition::Started);
+    let end = later + timer.length();
+    assert_eq!(timer.apply(Event::Tick, end), Transition::Elapsed);
+    let expired = text(&draw((36, 10), &timer, end, plain)?);
+    assert!(expired.contains("Time's up"), "{expired}");
+    assert!(!expired.contains("Phase skipped"), "{expired}");
+    assert_eq!(timer.apply(Event::Skip, end), Transition::Skipped);
+    let skipped = text(&draw((36, 10), &timer, end, plain)?);
+    assert!(skipped.contains("Phase skipped"), "{skipped}");
+    assert!(skipped.contains("round 2 of 4"), "{skipped}");
+    Ok(())
+}
+
+#[test]
+fn compact_keys_show_the_current_space_action_and_quit() -> Result<(), Box<dyn Error>> {
+    let now = Instant::now();
+    let mut timer = Timer::start(Settings::default(), now);
+    for (event, expected, action) in [
+        (Event::Tick, Transition::Unchanged, "pause"),
+        (Event::Toggle, Transition::Paused, "resume"),
+        (Event::Toggle, Transition::Resumed, "pause"),
+        (Event::Skip, Transition::Skipped, "start"),
+    ] {
+        assert_eq!(timer.apply(event, now), expected);
+        let shown = text(&draw((36, 10), &timer, now, TRUECOLOR_EMOJI)?);
+        let footer = shown.lines().last().ok_or("missing key help")?;
+        let words: Vec<_> = footer.split_whitespace().collect();
+        assert_eq!(
+            words,
+            ["space", action, "s", "skip", "q", "quit"],
+            "{shown}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn elapsed_label_counts_completed_seconds_even_when_paused() -> Result<(), Box<dyn Error>> {
+    let base = Instant::now();
+    let mut timer = Timer::start(Settings::default(), base);
+    let first = base + Duration::from_millis(1);
+    let running = text(&draw((40, 10), &timer, first, TRUECOLOR_EMOJI)?);
+    assert!(running.contains("00:00 of 25:00"), "{running}");
+    let last = base + WORK_LENGTH - Duration::from_millis(1);
+    assert_eq!(timer.apply(Event::Toggle, last), Transition::Paused);
+    let paused = text(&draw(
+        (40, 10),
+        &timer,
+        last + WORK_LENGTH,
+        TRUECOLOR_EMOJI,
+    )?);
+    assert!(paused.contains("00:01"), "{paused}");
+    assert!(paused.contains("24:59 of 25:00"), "{paused}");
+    Ok(())
+}
+
+#[test]
 fn paused_screen_dims_the_clock() -> Result<(), Box<dyn Error>> {
     let base = Instant::now();
     let mut timer = Timer::start(Settings::default(), base);
-    assert!(!timer.toggle(base + Duration::from_secs(90)));
+    assert_eq!(
+        timer.apply(Event::Toggle, base + Duration::from_secs(90)),
+        Transition::Paused
+    );
     let buffer = draw(
         (80, 24),
         &timer,

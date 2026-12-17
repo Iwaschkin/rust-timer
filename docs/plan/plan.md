@@ -26,11 +26,11 @@ every child it spawns.
 | `theme` | the palette (every RGB value), colour tiers and their detection, the per-frame quantize pass, the contrast maths | ratatui style and buffer, `environment` |
 | `glyphs` | glyph roles, the three tier tables, tier detection | `environment` |
 | `timer` | phases, rounds, states, transitions, remaining time, progress, the cycle's phase list | `settings` |
-| `view` | the three layouts and their composition, labels | `timer`, `theme`, `glyphs`, ratatui widgets |
+| `view` | the three layouts and their composition, labels and the current space action | `timer`, `theme`, `glyphs`, `terminal` key list, ratatui widgets |
 | `view/clock`, `view/bar`, `view/dial`, `view/ribbon`, `view/popup` | the big digits, the gradient bar, the braille dial, the cycle ribbon, the Ready popup | `theme`, ratatui; `view/clock` also tui-big-text |
-| `motion` | which effect runs on which event, the effect manager, the wake-up interval | tachyonfx, `theme`, ratatui buffer |
+| `motion` | which effect runs on each transition, the effect manager, the wake-up interval | `timer`, tachyonfx, `theme`, ratatui buffer |
 | `terminal` | entering and restoring the terminal, keys, the bell, the window title, OSC 9;4 progress, synchronized output; `Host`, what the loop needs from outside, with `Session` as the live host and clock | ratatui's crossterm |
-| `app` | the loop, against a `Host`: read the time, tick, run effects, draw, update title and progress, act on keys | all of the above |
+| `app` | the loop against a `Host` applies one timer event per wake, handles the bell and motion, draws, updates title and progress, then polls for input | all of the above |
 | `main` | reading `args_os` and the environment, exit codes, error chains | `cli`, `app`, `environment` |
 
 Direction: `settings`, `options`, `cli`, `timer` and `environment` never name
@@ -51,6 +51,28 @@ phase follows which) is written once, in `timer`, and the ribbon reads it.
 The frame pipeline is fixed: render the widgets in 24-bit palette colours, run the
 effects, then quantize the whole buffer to the tier. Effects turn every colour into
 RGB mid-flight, so quantizing last is what keeps P04 to P06 true.
+
+### Timer transitions
+
+[`Timer::apply`](../../src/timer.rs) owns all timer mutations after startup.
+Each wake has one clock reading for the event and its frame. Only a running
+phase can expire. First settle at most one expiry, then use this table.
+
+| Clock after checking the deadline | Tick | Space | Skip |
+| --- | --- | --- | --- |
+| Running with start instant and banked time | Continue | Pause at the elapsed time | Advance |
+| Paused with frozen elapsed time | Stay paused | Resume with the frozen time banked | Advance |
+| Ready after expiry or skip, zero elapsed | Stay ready | Start at this reading | Advance |
+
+An advance loads the successor at full length. A skip replaces the reason for
+waiting even when a deadline was just observed. The returned `Transition`
+preserves that deadline for the bell. Motion uses only the resulting action,
+so a late start never animates a transient popup. See T01–T12 and D14–D16.
+
+Unbound events, releases, repeats and timeouts only tick. Each distinct press
+acts once. Quit exits before another tick. Terminal errors stop the loop and
+pass through the same consuming `Session::finish` as quit. A failed farewell
+cannot prevent restoration or hide its error (M02, M05).
 
 ### Lint and library traps decided here
 
@@ -74,8 +96,8 @@ RGB mid-flight, so quantizing last is what keeps P04 to P06 true.
 | Value table | the range bound 99 and the default 25 | `src/settings.rs` | O2 |
 | Contract K01–K03 | `KeyCode`, `KeyModifiers`, `KeyEventKind` | `src/terminal.rs` | O3 |
 | Contract M01–M05, C09, I01–I04 | `try_init`, `try_restore`, event polling, `is_terminal`, the bell byte, escape sequences | `src/terminal.rs` | O4 |
-| Contract D01–D13 | `Gauge`, `Layout`, `Canvas`, the on-screen labels | `src/view` | O5 |
-| Timer rows T01–T11, M09 | `Instant::now` | `src/terminal.rs`, the live host | O6 |
+| Contract D01–D16 | `Gauge`, `Layout`, `Canvas`, the on-screen labels | `src/view` | O5 |
+| Timer rows T01–T12, M09 | `Instant::now` | `src/terminal.rs`, the live host | O6 |
 | Direction rule above | `ratatui` | never in `settings`, `options`, `cli`, `timer`, `environment` | O7 |
 | Contract E01–E05 | `tachyonfx` | `src/motion.rs` | O8 |
 | Contract D06, D07, D12 | `tui_big_text` | `src/view/clock.rs` | O9 |
@@ -124,8 +146,8 @@ A hit is a prompt to look, not proof of a defect.
 | --- | --- | --- |
 | Invalid input | C03–C07, C11, C15 | one `cli` error enum; one line on stderr, exit 2, before the terminal is touched |
 | Unusable environment | C09 | one line on stderr, exit 1, nothing on stdout |
-| Terminal failure | M02 | terminal restored first; `main` prints the step, then the cause; exit 1 |
-| Restore failure after a run failure | M05 | both reported, run error first; exit 1 |
+| Terminal failure | M02 | attempt restoration before `main` prints the failed step and cause. Exit 1 |
+| Cleanup failures | M05 | report failures in order of run, farewell, restore. Exit 1 |
 | Programming defect | a library panic route | made unreachable (section 1); ratatui's panic hook restores the terminal |
 | Cancellation | Ctrl-C | the quit command, exit 0 |
 
@@ -136,9 +158,8 @@ Compatibility: an application, no published API, no features. `rust-version` is
 `1.98.1`, the baseline pin. Supported targets are x86_64 Windows (MSVC) and x86_64
 Linux (GNU).
 
-Operations: stdout carries only the interface or the usage. The loop wakes at the
-interval E03 chooses: 33 ms while an effect runs, otherwise the next whole second
-of the time left, and never more than 250 ms. Each frame is wrapped in
+Operations: stdout carries only the interface or the usage. The loop subtracts
+frame time from the interval E03 chooses and still polls if overdue. Each frame is wrapped in
 synchronized output, which unsupporting terminals ignore. The research measured an
 idle frame at 111 bytes and the worst gradient effect near 41 KB. Concurrency:
 none; one thread, no async runtime.

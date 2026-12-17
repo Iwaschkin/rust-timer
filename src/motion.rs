@@ -5,7 +5,7 @@
 //! shows. This is the only module that uses tachyonfx.
 
 use crate::theme;
-use crate::timer::{Phase, State};
+use crate::timer::Transition;
 use ratatui::buffer::Buffer;
 use std::time::Duration;
 use tachyonfx::{
@@ -136,15 +136,14 @@ fn departure() -> Effect {
     fx::coalesce((350, Interpolation::QuadOut))
 }
 
-/// The cue for going from `before` to `after`, each a phase and its state.
-pub(crate) fn cue_for(before: (Phase, State), after: (Phase, State)) -> Option<Cue> {
-    let (was, now) = (before.1, after.1);
-    if now == State::Ready && before != after {
-        Some(Cue::Ready)
-    } else if now == State::Running && (was == State::Ready || before.0 != after.0) {
-        Some(Cue::Begin)
-    } else {
-        None
+/// Animate only the final phase, even if a key coincides with a deadline.
+pub(crate) fn cue_for(transition: Transition) -> Option<Cue> {
+    match transition {
+        Transition::Elapsed | Transition::Skipped | Transition::ElapsedThenSkipped => {
+            Some(Cue::Ready)
+        }
+        Transition::Started | Transition::ElapsedThenStarted => Some(Cue::Begin),
+        Transition::Unchanged | Transition::Paused | Transition::Resumed => None,
     }
 }
 

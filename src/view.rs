@@ -16,6 +16,7 @@ mod ribbon;
 
 use crate::glyphs::{Glyph, GlyphTier};
 use crate::options::Appearance;
+use crate::terminal;
 use crate::theme;
 use crate::timer::{Phase, State, Timer};
 use clock::Size;
@@ -52,14 +53,8 @@ impl Tier {
     }
 }
 
-/// Draws `timer` as it stands at `now`, with `keys` on the last line.
-pub(crate) fn render(
-    frame: &mut Frame<'_>,
-    timer: &Timer,
-    now: Instant,
-    appearance: Appearance,
-    keys: &[(&str, &str)],
-) {
+/// Draws `timer` as it stands at `now`, with the available actions on the last line.
+pub(crate) fn render(frame: &mut Frame<'_>, timer: &Timer, now: Instant, appearance: Appearance) {
     let area = frame.area();
     let painted = Style::new().bg(theme::BACKGROUND).fg(theme::TEXT);
     frame.render_widget(Block::new().style(painted), area);
@@ -72,10 +67,22 @@ pub(crate) fn render(
     let tier = Tier::of(area);
     frame.render_widget(header_line(timer, appearance.glyphs), header);
     render_panel(frame, panel, timer, now, appearance.glyphs, tier);
-    frame.render_widget(key_caps(keys), footer);
-    if timer.state() == State::Ready {
+    let keys = terminal::keys(match timer.state() {
+        State::Running => "pause",
+        State::Paused => "resume",
+        State::Ready(_) => "start",
+    });
+    frame.render_widget(key_caps(&keys, footer.width), footer);
+    if let State::Ready(reason) = timer.state() {
         theme::veil(frame.buffer_mut());
-        popup::render(frame, area, timer, appearance.glyphs, tier != Tier::Compact);
+        popup::render(
+            frame,
+            timer,
+            appearance.glyphs,
+            tier != Tier::Compact,
+            reason,
+            &keys,
+        );
     }
 }
 
@@ -94,7 +101,7 @@ pub(crate) fn window_title(timer: &Timer, now: Instant, glyphs: GlyphTier) -> St
             "{} {left} {label} paused — pomodoro",
             glyphs.glyph(Glyph::Paused)
         ),
-        State::Ready => format!("{} {label} ready — pomodoro", glyphs.glyph(Glyph::Ready)),
+        State::Ready(_) => format!("{} {label} ready — pomodoro", glyphs.glyph(Glyph::Ready)),
     }
 }
 
@@ -256,8 +263,8 @@ fn render_panel(
 
 /// The line under the bar: elapsed time out of the phase length.
 fn bar_label(timer: &Timer, now: Instant) -> Paragraph<'static> {
-    let elapsed = remaining_label(timer.progress(now).elapsed());
-    let total = remaining_label(timer.length());
+    let elapsed = mm_ss(timer.progress(now).elapsed().as_secs());
+    let total = mm_ss(timer.length().as_secs());
     Paragraph::new(Line::from(vec![Span::styled(
         format!("{elapsed} of {total}"),
         Style::new().fg(theme::DIM),
@@ -265,18 +272,20 @@ fn bar_label(timer: &Timer, now: Instant) -> Paragraph<'static> {
     .centered()
 }
 
-fn key_caps(keys: &[(&str, &str)]) -> Paragraph<'static> {
+fn key_caps(keys: &[(&str, &str)], width: u16) -> Paragraph<'static> {
+    // Below the padded width of the longest hint (resume), keep all the words.
+    let pad = if width >= 36 { " " } else { "" };
     let mut spans = Vec::new();
     for (key, action) in keys {
         spans.push(Span::styled(
-            format!(" {key} "),
+            format!("{pad}{key}{pad}"),
             Style::new()
                 .bg(theme::TRACK)
                 .fg(theme::TEXT)
                 .add_modifier(Modifier::BOLD),
         ));
         spans.push(Span::styled(
-            format!(" {action}  "),
+            format!(" {action} {pad}"),
             Style::new().fg(theme::DIM),
         ));
     }
@@ -313,7 +322,7 @@ fn state_label(state: State) -> &'static str {
     match state {
         State::Running => "Running",
         State::Paused => "Paused",
-        State::Ready => "Ready",
+        State::Ready(_) => "Ready",
     }
 }
 
@@ -321,7 +330,7 @@ fn state_glyph(state: State) -> Glyph {
     match state {
         State::Running => Glyph::Running,
         State::Paused => Glyph::Paused,
-        State::Ready => Glyph::Ready,
+        State::Ready(_) => Glyph::Ready,
     }
 }
 
@@ -329,7 +338,7 @@ fn state_color(state: State) -> Color {
     match state {
         State::Running => theme::SUCCESS,
         State::Paused => theme::DIM,
-        State::Ready => theme::ALERT,
+        State::Ready(_) => theme::ALERT,
     }
 }
 
@@ -341,6 +350,10 @@ fn remaining_label(remaining: Duration) -> String {
     } else {
         whole
     };
+    mm_ss(seconds)
+}
+
+fn mm_ss(seconds: u64) -> String {
     format!("{:02}:{:02}", seconds / 60, seconds % 60)
 }
 

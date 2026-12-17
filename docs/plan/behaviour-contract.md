@@ -44,6 +44,7 @@ a monotonic clock instant.
 | T09 | running, next reading 3 hours after the phase end | exactly one phase end; the following phase is Ready at full length | `late_reading_ends_only_one_phase` |
 | T10 | running, phase end passed but not yet observed; space | the phase end is reported first; space then starts the next phase | `command_after_phase_end_applies_to_next_phase` |
 | T11 | Ready; space | running, counting down from full length | `space_starts_ready_phase` |
+| T12 | a deadline is due when a key arrives | space starts the successor, `s` skips it, either with one bell for the expired phase and only the final state shown. Quit exits immediately without a tick | `skip_at_deadline_applies_to_the_waiting_break`, `deadline_keys_publish_only_the_resulting_phase` |
 
 ## Screen
 
@@ -62,6 +63,9 @@ a monotonic clock instant.
 | D11 | the cycle ribbon with N work phases | 2N segments, one per phase of the cycle, widths in proportion to their lengths; passed phases filled, the current one marked | `ribbon_shows_the_cycle` |
 | D12 | Ready | a popup over the dimmed screen, with the alert-colour border, a shadow, the loaded phase's name in block letters, its glyph and the space hint | `ready_popup_announces_next_phase` |
 | D13 | Paused | a Paused badge, and the clock digits dimmed towards the background | `paused_screen_dims_the_clock` |
+| D14 | Ready after expiry or skip, including successive skips | the popup says “Time's up” after expiry and “Phase skipped” after a skip. The last advance determines the heading until the phase starts | `popup_explains_the_last_advance_until_started`, `rapid_keys_keep_popup_and_signals_in_step` |
+| D15 | running, paused or Ready at 36 × 10 | space offers pause, resume or start respectively. Skip and quit stay visible | `compact_keys_show_the_current_space_action_and_quit` |
+| D16 | any fraction of a second into a phase | the bar reports completed seconds. Together with the rounded-up countdown they add up to the phase length, including while paused | `elapsed_label_counts_completed_seconds_even_when_paused` |
 
 ## Colour
 
@@ -93,7 +97,7 @@ receives.
 | --- | --- | --- | --- |
 | E01 | `--motion on`, at start | an intro effect runs, and finishes within 1.5 s | `intro_effect_finishes` |
 | E02 | a phase ends and the next waits | the popup enters with an effect, then its border pulses with a period of at least 1.5 s, under 3 flashes a second, until a key acts | `alert_pulse_is_slow_enough` |
-| E03 | the loop choosing its next wake-up | 33 ms while an effect runs; otherwise the next whole second of the time left, and never more than 250 ms | `wake_interval_follows_effects` |
+| E03 | the loop choosing its next wake-up | 33 ms while an effect runs, otherwise the next whole second of the time left and never more than 250 ms. Subtract time already spent on the frame and poll without blocking if overdue | `wake_interval_follows_effects`, `slow_draw_does_not_delay_a_due_bell_until_after_quit` |
 | E04 | `--motion off` | no effect ever runs; the popup and every screen appear without animation | `motion_off_runs_no_effects` |
 | E05 | any effect at any terminal size, 0 × 0 included | no panic | `effects_render_in_tiny_terminals` |
 
@@ -119,10 +123,10 @@ receives.
 | ID | Given | Then | Evidence |
 | --- | --- | --- | --- |
 | M01 | quitting with `q`, Esc or Ctrl-C | normal screen back, cursor visible, typed characters echo again; exit 0 | manual check on Windows Terminal and one Linux terminal |
-| M02 | a terminal read or write failure while running | the terminal is restored first; then one line on stderr naming the failed step, followed by its cause; exit 1 | `run_error_names_step_then_cause`, and review: every return from the run loop passes one restore |
+| M02 | a terminal read or write failure while running | stop the loop immediately, attempt restoration, then report the failed step and cause on stderr and exit 1 | `run_error_names_step_then_cause`, `failed_bell_stops_before_another_frame_or_input` and review of the finish path |
 | M03 | a phase ends | the terminal sounds the one bell pomodoro writes (M09) | manual check, same terminals as M01, recording the terminal's bell setting |
 | M04 | the window is resized while running | the next frame fills the new size | manual check, same terminals as M01 |
-| M05 | restoring the terminal fails | its error is reported on stderr after any run error; exit 1 | review of the session's finish path |
+| M05 | clearing title and progress or restoring the terminal fails | attempt both in order. Report each failed step and cause on stderr after any run error, one line per failure. Exit 1 | `restore_failure_follows_run_failure`, `failed_farewell_still_restores_and_preserves_each_cause` and review of the session's finish path |
 | M06 | the demonstrator in Windows Terminal | colours, emoji, block digits, dial, effects, title and taskbar progress look as designed | manual check by the owner |
 | M07 | the demonstrator in VS Code's terminal | the same, with emoji aligned; the title and progress only if the tab title settings include them | manual check by the owner |
 | M08 | the demonstrator in a Linux terminal | the same as M06, as far as that terminal supports | manual check by the owner |
@@ -137,7 +141,7 @@ receives.
 | V03 | Round `k` | 1 to `N` | timer transitions only | the work phase's position in the cycle; never grows past `N` | `cycle_follows_long_break_interval`, `break_shows_round_it_follows` |
 | V04 | Progress | 0 to 1 inclusive | computed from elapsed time and phase length only | the bar's precondition: ratatui panics on a ratio outside 0 to 1 | `progress_stays_within_unit_interval` |
 | V05 | Elapsed time | 0 to `L` | clock readings passed to timer operations | never exceeds `L`, whatever the reading | `late_reading_ends_only_one_phase`, `clock_before_start_reads_as_no_elapsed_time` |
-| V06 | Timer state | Running, Paused, Ready | start, space, `s`, phase end | transitions only as T05, T06, T08, T11 | the tests of those rows |
+| V06 | Timer state | Running, Paused, Ready | start, space, `s`, phase end | transitions as T05, T06, T08, T10–T12. Only Ready carries the reason for waiting | the tests of those rows and D14 |
 | V07 | Phase | W, S, B | timer transitions only | order as T07 | `cycle_follows_long_break_interval` |
 | V08 | Command | start or pause, skip, quit | key presses only | mapping as K01 to K03 | the tests of those rows |
 | V09 | Colour tier | truecolor, 256, 16, none | `--color`, or detection as P01 | every drawn colour passes through the tier before it reaches the terminal | `frames_quantize_to_256`, `frames_quantize_to_16`, `no_color_keeps_modifiers` |
