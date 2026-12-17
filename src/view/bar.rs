@@ -8,6 +8,36 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Color;
 
+/// A thin reflection of the sky along the footer. A bright tip marks the
+/// current cell. In monochrome the empty track needs a different symbol.
+pub(super) fn horizon(
+    buffer: &mut Buffer,
+    area: Rect,
+    progress: Progress,
+    colors: theme::Palette,
+    depth: theme::ColorDepth,
+) {
+    let width = u32::from(area.width);
+    let filled = progress.scaled(width);
+    let track = theme::mix(colors.dark, colors.light, 46);
+    for (column, x) in (0..width).zip(area.left()..area.right()) {
+        let Some(cell) = buffer.cell_mut(Position::new(x, area.top())) else {
+            continue;
+        };
+        let color = match column.cmp(&filled) {
+            std::cmp::Ordering::Less => theme::mix(colors.low, colors.accent, ramp(column, filled)),
+            std::cmp::Ordering::Equal => colors.light,
+            std::cmp::Ordering::Greater => track,
+        };
+        let symbol = if depth == theme::ColorDepth::None && column >= filled {
+            "─"
+        } else {
+            "▀"
+        };
+        cell.set_symbol(symbol).set_fg(color).set_bg(colors.night);
+    }
+}
+
 /// Draws the bar across every row of `area`.
 pub(super) fn render(buffer: &mut Buffer, area: Rect, progress: Progress, accent: Color) {
     let width = u32::from(area.width);

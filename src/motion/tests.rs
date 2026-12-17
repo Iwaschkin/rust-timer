@@ -170,7 +170,7 @@ fn pulse_touches_only_the_alert_colour() {
     let area = Rect::new(0, 0, 6, 1);
     let mut choreography = Choreography::new(Motion::On);
     choreography.cue(Cue::Ready);
-    // Past the popup's arrival, near the pulse's brightest point.
+    // Past the Ready notice's arrival, near the pulse's brightest point.
     let buffer = play(&mut choreography, area, 18);
     let colours: Vec<Color> = buffer.content.iter().map(|cell| cell.fg).collect();
     let text = colours.get(1).copied();

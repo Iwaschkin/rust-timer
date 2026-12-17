@@ -60,7 +60,7 @@ fn run_loop(
         let elapsed = now.saturating_duration_since(last_frame);
         last_frame = now;
         host.draw(|frame| {
-            view::render(frame, &timer, now, appearance);
+            view::render(frame, &timer, now, appearance, motion);
             choreography.render(elapsed, frame.buffer_mut());
             theme::quantize(frame.buffer_mut(), appearance.depth);
         })?;

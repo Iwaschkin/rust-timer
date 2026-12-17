@@ -1,8 +1,7 @@
-//! The palette, "Tomato Night", and how a frame is fitted to the terminal's colours.
+//! The Afterglow palette and how a frame is fitted to the terminal's colours.
 //!
 //! Everything is designed in 24-bit colour. The last step of every frame fits each
-//! cell's colours to the tier the terminal shows. This is the only module with RGB
-//! values; the research behind them is `docs/research/visual-overhaul.md`, section 6.
+//! cell's colours to the tier the terminal shows. Only this module owns RGB values.
 
 use crate::environment::Environment;
 use crate::timer::Phase;
@@ -10,29 +9,88 @@ use ratatui::buffer::Buffer;
 use ratatui::style::Color;
 
 /// Painted behind every cell.
-pub(crate) const BACKGROUND: Color = Color::from_u32(0x0012_141C);
+pub(crate) const BACKGROUND: Color = Color::from_u32(0x0011_0F29);
 /// Behind panels and popups.
-pub(crate) const SURFACE: Color = Color::from_u32(0x001A_1E2A);
-/// The empty part of a bar or dial.
-pub(crate) const TRACK: Color = Color::from_u32(0x0026_2B3B);
-/// Panel borders.
-pub(crate) const BORDER: Color = Color::from_u32(0x0064_6D8A);
+pub(crate) const SURFACE: Color = Color::from_u32(0x001F_1935);
+/// The empty part of a bar.
+pub(crate) const TRACK: Color = Color::from_u32(0x0037_284B);
 /// Primary text.
-pub(crate) const TEXT: Color = Color::from_u32(0x00E6_E9F2);
+pub(crate) const TEXT: Color = Color::from_u32(0x00FF_EFD4);
 /// Secondary text: labels and key help.
-pub(crate) const DIM: Color = Color::from_u32(0x009A_A3B8);
-/// Work: tomato.
-pub(crate) const WORK: Color = Color::from_u32(0x00FF_6B57);
+pub(crate) const DIM: Color = Color::from_u32(0x00CD_C1D6);
+/// Work: apricot.
+pub(crate) const WORK: Color = Color::from_u32(0x00FF_AC6B);
 /// Short break: mint.
-pub(crate) const SHORT_BREAK: Color = Color::from_u32(0x003D_DBD9);
+pub(crate) const SHORT_BREAK: Color = Color::from_u32(0x0074_EDCD);
 /// Long break: lavender.
-pub(crate) const LONG_BREAK: Color = Color::from_u32(0x00B6_9CFF);
+pub(crate) const LONG_BREAK: Color = Color::from_u32(0x00CF_ADFF);
 /// The phase-end alert: amber.
 pub(crate) const ALERT: Color = Color::from_u32(0x00FF_C94D);
 /// Done: green.
 pub(crate) const SUCCESS: Color = Color::from_u32(0x007B_D88F);
 /// Drop shadows, and what the screen fades towards behind a popup.
 pub(crate) const SHADOW: Color = Color::from_u32(0x0007_080C);
+
+/// Sky gradient, receding silhouettes and lights, from the zenith down.
+#[derive(Clone, Copy)]
+pub(crate) struct Palette {
+    pub(crate) top: Color,
+    pub(crate) mid: Color,
+    pub(crate) low: Color,
+    pub(crate) haze: Color,
+    pub(crate) far: Color,
+    pub(crate) near: Color,
+    pub(crate) dark: Color,
+    pub(crate) night: Color,
+    pub(crate) light: Color,
+    pub(crate) disc: Color,
+    pub(crate) accent: Color,
+}
+
+/// Each phase has its own light source and horizon.
+pub(crate) fn palette(phase: Phase) -> Palette {
+    match phase {
+        Phase::Work => Palette {
+            top: Color::from_u32(0x0019_1431),
+            mid: Color::from_u32(0x0058_306B),
+            low: Color::from_u32(0x00E2_5D78),
+            haze: Color::from_u32(0x00FF_B975),
+            far: Color::from_u32(0x00AA_4B73),
+            near: Color::from_u32(0x0050_295C),
+            dark: Color::from_u32(0x0027_1C46),
+            night: BACKGROUND,
+            light: TEXT,
+            disc: Color::from_u32(0x00FF_E5A1),
+            accent: WORK,
+        },
+        Phase::ShortBreak => Palette {
+            top: Color::from_u32(0x0006_1733),
+            mid: Color::from_u32(0x0015_3F67),
+            low: Color::from_u32(0x0049_9EB2),
+            haze: Color::from_u32(0x00A4_EBD2),
+            far: Color::from_u32(0x004C_8FA7),
+            near: Color::from_u32(0x0025_5270),
+            dark: Color::from_u32(0x0008_223A),
+            night: Color::from_u32(0x0006_1224),
+            light: Color::from_u32(0x00E4_FFF2),
+            disc: Color::from_u32(0x00C8_FFE4),
+            accent: SHORT_BREAK,
+        },
+        Phase::LongBreak => Palette {
+            top: Color::from_u32(0x000B_0E2C),
+            mid: Color::from_u32(0x0032_2773),
+            low: Color::from_u32(0x0082_61C7),
+            haze: Color::from_u32(0x00E9_A8EF),
+            far: Color::from_u32(0x0068_46A1),
+            near: Color::from_u32(0x0038_2D78),
+            dark: Color::from_u32(0x001B_1C4B),
+            night: Color::from_u32(0x000D_1029),
+            light: Color::from_u32(0x00F6_EDFF),
+            disc: Color::from_u32(0x00FD_E3FF),
+            accent: LONG_BREAK,
+        },
+    }
+}
 
 /// `from` moved towards `to` by `weight` out of 255. A colour that is not RGB
 /// yields `to`.
@@ -48,8 +106,7 @@ pub(crate) fn mix(from: Color, to: Color, weight: u8) -> Color {
     Color::Rgb(blend(r1, r2), blend(g1, g2), blend(b1, b2))
 }
 
-/// A phase colour faded halfway to the background: a paused clock, or the dark
-/// end of a phase's gradient.
+/// The start of the compact gradient and completed cycle segments.
 pub(crate) fn faded(color: Color) -> Color {
     mix(color, BACKGROUND, 140)
 }
@@ -130,16 +187,15 @@ fn fit(color: Color, depth: ColorDepth) -> Color {
 /// The palette's own 256-colour and 16-colour choices, which keep its contrast
 /// (research 6.5 and 6.6). Other colours, from gradients and effects, take the
 /// nearest match.
-const PALETTE: [(Color, u8, Color); 12] = [
+const PALETTE: [(Color, u8, Color); 11] = [
     (BACKGROUND, 233, Color::Black),
     (SURFACE, 234, Color::Black),
-    (TRACK, 235, Color::Black),
-    (BORDER, 243, Color::DarkGray),
-    (TEXT, 255, Color::White),
-    (DIM, 248, Color::Gray),
-    (WORK, 203, Color::LightRed),
-    (SHORT_BREAK, 80, Color::LightCyan),
-    (LONG_BREAK, 147, Color::LightBlue),
+    (TRACK, 237, Color::Black),
+    (TEXT, 230, Color::White),
+    (DIM, 251, Color::Gray),
+    (WORK, 215, Color::LightRed),
+    (SHORT_BREAK, 122, Color::LightCyan),
+    (LONG_BREAK, 183, Color::LightBlue),
     (ALERT, 221, Color::LightYellow),
     (SUCCESS, 114, Color::LightGreen),
     (SHADOW, 232, Color::Black),
@@ -260,4 +316,4 @@ fn distance(left: [u8; 3], right: [u8; 3]) -> u32 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

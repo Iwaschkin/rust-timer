@@ -92,7 +92,7 @@ impl Choreography {
 }
 
 /// The screen assembles itself: cells coalesce while a wave sweeps in from the left.
-/// Colours blend in RGB, straight to the background, so the tomato never passes
+/// Colours blend in RGB, straight to the background, so the sunset never passes
 /// through purple on its way.
 fn intro() -> Effect {
     fx::parallel(&[
@@ -108,7 +108,7 @@ fn intro() -> Effect {
     ])
 }
 
-/// The popup drops in from above out of the shadow colour.
+/// The Ready notice sweeps in from above out of the shadow colour.
 fn arrival() -> Effect {
     fx::sweep_in(
         Direction::UpToDown,

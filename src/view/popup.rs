@@ -1,29 +1,26 @@
 //! The Ready popup names the waiting phase and explains how it was reached.
 
-use super::clock::{self, Size};
 use super::{key_caps, phase_glyph, phase_label};
 use crate::glyphs::{Glyph, GlyphTier};
 use crate::theme;
-use crate::timer::{Phase, ReadyReason, Timer};
+use crate::timer::{ReadyReason, Timer};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Offset, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Shadow};
 
-/// Centres the popup over the frame. With `letters`, the phase's name is in block letters too.
+/// Centres the notice over the compact frame.
 pub(super) fn render(
     frame: &mut Frame<'_>,
     timer: &Timer,
     glyphs: GlyphTier,
-    letters: bool,
     reason: ReadyReason,
     keys: &[(&str, &str)],
 ) {
     let phase = timer.phase();
     let accent = theme::accent(phase);
-    let height = if letters { 12 } else { 6 };
-    let popup = centred(frame.area(), 46, height);
+    let popup = centred(frame.area(), 46, 6);
     if popup.is_empty() {
         return;
     }
@@ -47,18 +44,13 @@ pub(super) fn render(
     let inner = block.inner(popup);
     frame.render_widget(Clear, popup);
     frame.render_widget(block, popup);
-    let [word, _, announcement, detail, _, hints] = Layout::vertical([
-        Constraint::Length(if letters { 4 } else { 0 }),
-        Constraint::Length(u16::from(letters)),
+    let [announcement, detail, _, hints] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Fill(1),
         Constraint::Length(1),
     ])
     .areas(inner);
-    if letters {
-        clock::render(frame, word, name(phase), accent, Size::Medium);
-    }
     let announced = Line::from(vec![
         Span::raw(format!("{} ", glyphs.glyph(phase_glyph(phase)))),
         Span::styled(
@@ -80,15 +72,6 @@ pub(super) fn render(
         detail,
     );
     frame.render_widget(key_caps(keys, hints.width), hints);
-}
-
-/// The phase's one-word name, for block letters.
-fn name(phase: Phase) -> &'static str {
-    match phase {
-        Phase::Work => "WORK",
-        Phase::ShortBreak => "BREAK",
-        Phase::LongBreak => "REST",
-    }
 }
 
 /// A `width` × `height` area centred in `area`, shrunk to fit.

@@ -27,7 +27,8 @@ every child it spawns.
 | `glyphs` | glyph roles, the three tier tables, tier detection | `environment` |
 | `timer` | phases, rounds, states, transitions, remaining time, progress, the cycle's phase list | `settings` |
 | `view` | the three layouts and their composition, labels and the current space action | `timer`, `theme`, `glyphs`, `terminal` key list, ratatui widgets |
-| `view/clock`, `view/bar`, `view/dial`, `view/ribbon`, `view/popup` | the big digits, the gradient bar, the braille dial, the cycle ribbon, the Ready popup | `theme`, ratatui; `view/clock` also tui-big-text |
+| `view/landscape`, `view/clock` | Afterglow's half-cell pixels and scenery, the five by seven numeral font and drop shadows | `theme`, `motion`, `timer`, ratatui buffer |
+| `view/bar`, `view/ribbon`, `view/compact`, `view/popup` | the phase bar, cycle ribbon, text layout and compact Ready notice | `theme`, `timer`, `glyphs`, ratatui |
 | `motion` | which effect runs on each transition, the effect manager, the wake-up interval | `timer`, tachyonfx, `theme`, ratatui buffer |
 | `terminal` | entering and restoring the terminal, keys, the bell, the window title, OSC 9;4 progress, synchronized output; `Host`, what the loop needs from outside, with `Session` as the live host and clock | ratatui's crossterm |
 | `app` | the loop against a `Host` applies one timer event per wake, handles the bell and motion, draws, updates title and progress, then polls for input | all of the above |
@@ -35,7 +36,7 @@ every child it spawns.
 
 Direction: `settings`, `options`, `cli`, `timer` and `environment` never name
 ratatui. `view` never names crossterm or tachyonfx. The timer's cycle rule (which
-phase follows which) is written once, in `timer`, and the ribbon reads it.
+phase follows which) is written once, in `timer`, and both the ribbon and the Next label read it.
 
 ### Values and ownership
 
@@ -67,7 +68,7 @@ phase can expire. First settle at most one expiry, then use this table.
 An advance loads the successor at full length. A skip replaces the reason for
 waiting even when a deadline was just observed. The returned `Transition`
 preserves that deadline for the bell. Motion uses only the resulting action,
-so a late start never animates a transient popup. See T01–T12 and D14–D16.
+so a late start never animates a transient notice. See T01–T12 and D14–D16.
 
 Unbound events, releases, repeats and timeouts only tick. Each distinct press
 acts once. Quit exits before another tick. Terminal errors stop the loop and
@@ -100,7 +101,7 @@ cannot prevent restoration or hide its error (M02, M05).
 | Timer rows T01–T12, M09 | `Instant::now` | `src/terminal.rs`, the live host | O6 |
 | Direction rule above | `ratatui` | never in `settings`, `options`, `cli`, `timer`, `environment` | O7 |
 | Contract E01–E05 | `tachyonfx` | `src/motion.rs` | O8 |
-| Contract D06, D07, D12 | `tui_big_text` | `src/view/clock.rs` | O9 |
+| Contract D06, D07 | the numeral masks (`DIGITS`) or `tui_big_text` | `src/view/clock.rs` | O9 |
 | Contract P01–P08 | RGB colour values | `src/theme.rs` | O10 |
 | Contract P01, G01, I02 | environment variable names | `src/environment.rs` | O11 |
 | Contract G01–G03 | emoji | `src/glyphs.rs` | O12 |
@@ -127,7 +128,7 @@ grep -rln 'ratatui' src | grep -E 'src/(settings|options|cli|timer|environment)\
 # O8
 grep -rn 'tachyonfx' src | grep -v -e 'src/motion.rs' -e '/tests.rs'
 # O9
-grep -rn 'tui_big_text' src | grep -v 'src/view/clock.rs'
+grep -rnE 'tui_big_text|\bDIGITS\b' src | grep -v 'src/view/clock.rs'
 # O10
 grep -rnE 'from_u32|Color::Rgb' src | grep -v -e 'src/theme.rs' -e '/tests.rs'
 # O11
@@ -168,16 +169,14 @@ none; one thread, no async runtime.
 
 | Crate | Pinned version | API items relied on | Documentation read |
 | --- | --- | --- | --- |
-| ratatui, default features off, `crossterm` | 0.30.2 | as before, plus `Block` titles, `BorderType`, `Shadow`, `Padding`, `Clear`, `Canvas` with `Marker::Braille`, `Flex`, `Buffer::content`, `Buffer::cell_mut`, `style::Color` | research sections 1.1–1.10, with file and line |
+| ratatui, default features off, `crossterm` | 0.30.2 | as before, plus `Block` titles, `BorderType`, `Shadow`, `Padding`, `Clear`, `Buffer::content`, `Buffer::cell_mut`, `style::Color` | research sections 1.1–1.10, with file and line |
 | crossterm, through ratatui only | 0.29.0 | as before, plus `terminal::SetTitle`, `Begin/EndSynchronizedUpdate`, `style::available_color_count`, the `Command` trait | research 3.1, 5.1, 7.2 |
 | tachyonfx, default features off, `std` and `std-duration` | 0.25.3 | `EffectManager::{add_unique_effect, cancel_unique_effect, process_effects, is_running}`, `fx::{coalesce, sweep_in, dissolve, fade_from, hsl_shift_fg, ping_pong, repeating, parallel, sequence}`, `Interpolation`, `Motion`, `CellFilter` | research 2.2 and 7.3; the crate's README and `fx/mod.rs` |
-| tui-big-text | 0.8.10 | `BigText::builder`, `PixelSize::{Full, HalfHeight, Quadrant}`, `lines`, `style`, `centered` | research 2.3 |
 
-Research 2.1 proved each against our exact graph: one `ratatui-core 0.1.2`, a
-clean build and no advisory. Adding them to this project repeats that proof with
-`cargo tree -d` and the advisory check. Known costs: tui-big-text compiles `time`
-through ratatui-widgets' calendar feature; `compact_str` 0.9 and 0.10 both
-compile; tachyonfx has internal `unsafe`. Each is a line in the S5 or S6 review.
+Afterglow draws its numeral masks directly into the same half-cell grid as the
+scenery. Removing tui-big-text and its unused dependencies leaves a single
+ratatui core. The effects still use tachyonfx, which has internal `unsafe`.
+See the S6 and Afterglow reviews for the dependency checks.
 
 ## 3. Verification matrix
 
@@ -190,7 +189,7 @@ compile; tachyonfx has internal `unsafe`. Each is a line in the S5 or S6 review.
 | Program output | a pseudo-console capture (as used for M03) shows what the program writes: bell, title, progress; it is research evidence, not a CI test |
 | Manual checks | M01–M05 were recorded in Windows Terminal; M06–M08 by the owner in Windows Terminal, VS Code and a Linux terminal |
 | Review-only | M02, M05, I04's order, any `#[expect]`, both `cfg` branches of C07, the dependency costs in section 2 |
-| Gate numbers | `cargo xtask gates` and O1–O12 at each stop |
+| Gate numbers | `cargo xtask gates` and O1–O13 at each stop |
 
 ## 4. Implementation slices
 
@@ -216,6 +215,15 @@ M03 and M04 are still open.
 - Failing tests first: the old binary tests failed against clap on one-line
   errors and on `--work=5`; each row was rewritten before its test.
 
+### Afterglow
+
+The view reads one phase, state and progress sample. Two vertically adjacent
+pixels share the foreground and background of a block character. In monochrome,
+outline the ridges and encode the two pixels with spaces and full or half blocks
+before the colour pass. Landscape time comes only from elapsed phase time.
+With motion off the clock and progress still advance against a fixed scene.
+Below 48 × 16, the text view keeps the compact Ready popup.
+
 ## 5. Rehearsals and risks
 
 | Change | Files touched | Finding |
@@ -227,7 +235,7 @@ M03 and M04 are still open.
 | Risk | Owner | Handling |
 | --- | --- | --- |
 | Sleep and the monotonic clock; signals leaving raw mode | owner, accepted | as recorded |
-| 0.x upgrades of ratatui, tachyonfx, tui-big-text | owner | pinned lock; reviewed updates |
+| 0.x upgrades of ratatui and tachyonfx | owner | pinned lock; reviewed updates |
 | tachyonfx's internal `unsafe` | owner | dependency review line in the S6 review |
 | Emoji width differs in a terminal with old width tables | owner | the safe set; `--glyphs symbols` as the escape hatch |
 | OSC 9 collides with notification OSC 9 elsewhere | agent | progress only on positive detection (I02, I03) |

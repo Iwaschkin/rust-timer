@@ -15,7 +15,7 @@ Space starts, pauses and resumes; `s` skips; `q`, Esc and Ctrl-C quit.
 Four flags set the lengths and the interval, each a whole number from 1 to 99.[^1]
 Slices 1 to 3 built this, and it passed on Windows.
 
-## The visual overhaul
+## Original visual overhaul
 
 On 2026-09-25 you asked for a visual overhaul as a technology demonstrator.
 It should show what ratatui can do, not stop at what is sensible.
@@ -35,6 +35,19 @@ The phase-end alert must be visible as well as audible, because a terminal bell 
 
 The layout adapts to the window size, and a very small window still works.[^3]
 
+## Afterglow
+
+On 2026-12-17 the owner chose Afterglow from three terminal previews.
+This supersedes the original dial, clock font, palette and large popup.
+
+- A sunset marks work, a crescent moon marks a short break and a full moon
+  under an aurora marks a long break. The landscape follows elapsed time.
+- The clock and its shadow use a five by seven font on a half-cell grid.
+  The Ready caption keeps the loaded time visible and pulses amber.
+- The footer shows progress and, where space permits, the next phase and
+  its duration. Tall terminals keep the cycle ribbon.
+- Below 48 × 16, the compact text clock, phase borders and popup remain.
+
 ## Colour, emoji and motion everywhere
 
 Terminals differ, so the program adapts.
@@ -43,7 +56,7 @@ It detects how many colours the terminal shows and converts the palette to match
 Terminals that cannot show emoji get plain symbols instead.
 Three new flags override the detection: `--color`, `--glyphs` and `--motion`.
 `--motion off` turns every animation off.
-Colour never carries meaning alone: each phase also has its own name, emoji and border style.
+Colour never carries meaning alone: each phase has its own name, glyph and distinct scenery or compact border.
 Every text colour meets the WCAG contrast level for normal text.
 The alert pulse stays well below three flashes a second.[^4]
 
@@ -59,8 +72,7 @@ The alert pulse stays well below three flashes a second.[^4]
 
 - Rust 1.100.1, edition 2024, as the quality baseline pins.
 - ratatui 0.30.2 with only its crossterm backend.
-- tachyonfx 0.25.3 for effects, and tui-big-text 0.8.10 for the large digits.
-- Both were checked against our exact ratatui: one copy of its core, a clean build and no advisory.
+- tachyonfx 0.25.3 for effects. The clock font is part of the view.
 - clap 4.6.10 reads the command line and writes the help and the argument errors.
 - The standard library reads the environment.
 - One thread, and no async runtime.
@@ -81,14 +93,14 @@ The alert pulse stays well below three flashes a second.[^4]
 2. A skipped work phase still counts towards the long break.
 3. Lengths are whole minutes from 1 to 99.
 4. Argument mistakes exit with 2, runtime failures with 1, and quitting with 0.
-5. The palette is "Tomato Night": tomato for work, mint for short breaks, lavender for long breaks, amber for the alert.
+5. Afterglow uses apricot, mint and lavender accents and an amber alert.
 6. The taskbar shows a paused state while paused, and an animated state while a phase waits.
 
 ## Risks you own
 
 - The standard clock may or may not count time the computer spends asleep.
 - If another program kills `pomodoro`, a Linux terminal can stay in raw mode; `reset` repairs it.
-- ratatui, tachyonfx and tui-big-text are below version 1.0, so upgrades are deliberate reviews.
+- ratatui and tachyonfx are below version 1.0, so upgrades are deliberate reviews.
 - tachyonfx contains `unsafe` code of its own; our lints cover only our code.
 - VS Code shows the title and taskbar progress only if its tab title settings include them.
 - Some terminals show emoji at a different width, and the program cannot detect that.

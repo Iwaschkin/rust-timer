@@ -208,6 +208,15 @@ impl Timer {
         self.clock = Clock::Ready(reason);
     }
 
+    /// The phase that will be loaded on the next advance, including cycle wrap.
+    pub(crate) fn next_phase(&self) -> Segment {
+        let (phase, _) = following(self.phase, self.round, self.rounds());
+        Segment {
+            phase,
+            length: self.length_of(phase),
+        }
+    }
+
     /// Every phase of the cycle, in order, with its length, computed as it is read.
     pub(crate) fn segments(&self) -> impl Iterator<Item = Segment> + Clone {
         let rounds = self.rounds();
