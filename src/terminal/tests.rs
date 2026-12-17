@@ -4,6 +4,24 @@ use ratatui::crossterm::event::{
 };
 use std::io;
 
+#[test]
+fn backend_emits_the_selected_colours_even_if_disabled_at_entry() {
+    use super::{ColorDepth, configure_color};
+    use ratatui::crossterm::style::{Color, Colored, force_color_output};
+
+    let original = Colored::ansi_color_disabled_memoized();
+    let foreground = Colored::ForegroundColor(Color::AnsiValue(42));
+    force_color_output(false);
+    configure_color(ColorDepth::Ansi256);
+    let enabled = foreground.to_string();
+    configure_color(ColorDepth::None);
+    let disabled = foreground.to_string();
+    force_color_output(!original);
+
+    assert_eq!(enabled, "38;5;42");
+    assert!(disabled.is_empty());
+}
+
 fn press(code: KeyCode, modifiers: KeyModifiers) -> Event {
     Event::Key(KeyEvent::new(code, modifiers))
 }

@@ -28,6 +28,7 @@ a monotonic clock instant.
 | C13 | `--glyphs` with `auto`, `emoji`, `symbols` or `ascii` | accepted; without the flag, `auto` | `accepts_appearance_choices` |
 | C14 | `--motion` with `on` or `off` | accepted; without the flag, `on` | `accepts_appearance_choices` |
 | C15 | `--color 8`, `--glyphs fancy`, `--motion maybe` | clap's error on stderr naming the flag, the rejected value and the possible values; exit 2; stdout empty | `rejects_unknown_choice` |
+| C16 | `--version` or `-V` | print the application name and Cargo version on stdout and exit 0, even without a terminal. Help lists the version flag | `version_works_without_a_terminal`, `help_prints_usage` |
 
 ## Timer
 
@@ -76,7 +77,7 @@ receives.
 | ID | Given | Then | Evidence |
 | --- | --- | --- | --- |
 | P01 | no `--color` flag, and the first matching environment in this order: `NO_COLOR` set and not empty; `TERM=dumb`; `COLORTERM` containing `truecolor` or `24bit`; `WT_SESSION` set; a Windows console with VT output; `TERM` containing `256`; anything else | tiers none, none, truecolor, truecolor, truecolor, 256, 16; an empty `NO_COLOR` is ignored | `color_depth_follows_environment` |
-| P02 | `--color` with a tier, whatever the environment, including `NO_COLOR` | the flag's tier | `color_flag_overrides_environment` |
+| P02 | `--color` with a tier, whatever the environment, including `NO_COLOR` | the flag's tier | `color_flag_overrides_environment`, `backend_emits_the_selected_colours_even_if_disabled_at_entry` |
 | P03 | text and borders in truecolor and 256 colours | text contrast at least 4.5:1 and borders at least 3:1 (WCAG 2.2). Text styles leave the surrounding sky intact | `palette_meets_contrast_targets`, `landscape_labels_keep_contrast`, `label_styles_do_not_repaint_the_sky` |
 | P04 | any frame in the 256 tier, effects included | every colour is `Indexed` 16 to 255 or `Reset`; none is RGB | `frames_quantize_to_256` |
 | P05 | any frame in the 16 tier | every colour is a named ANSI colour or `Reset` | `frames_quantize_to_16` |

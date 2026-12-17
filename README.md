@@ -1,4 +1,4 @@
-# pomodoro
+# <img src="assets/pomodoro.png" width="48" height="48" alt=""> pomodoro
 
 A Pomodoro timer for the terminal. Work through a sunset, take a short break
 under a crescent moon, and watch the northern lights on a long break.
@@ -35,6 +35,25 @@ under a crescent moon, and watch the northern lights on a long break.
 
 ## Install
 
+### Portable download
+
+For a [published release](https://github.com/Iwaschkin/rust-timer/releases),
+choose the archive matching your machine. Both builds are for x64 and include
+their runtime. You only need Rust if you build from source.
+
+| Platform | Archive suffix | Launch from the extracted folder |
+| --- | --- | --- |
+| Windows | `x86_64-pc-windows-msvc.zip` | Double-click `pomodoro.exe` or run `.\pomodoro.exe` in Windows Terminal |
+| Linux | `x86_64-unknown-linux-musl.tar.gz` | Extract with `tar -xzf` and run `./pomodoro` in a terminal |
+
+Check the [SHA-256 digest](docs/distribution.md#verify-a-download) before
+extracting. The included `README.txt` covers shortcuts, updates and removal.
+
+### From source
+
+Windows builds use the Windows SDK resource compiler to embed the icon and
+file details. Install the Windows SDK with the MSVC C++ build tools.
+
 From the repository root, either install the binary into Cargo's bin directory
 (usually `~/.cargo/bin`, which rustup puts on your `PATH`):
 
@@ -60,6 +79,7 @@ pomodoro --work 50 --short 10 # longer work phases and short breaks
 pomodoro --every 2            # a long break after every second work phase
 pomodoro --work 1 --short 1   # a quick run to see the cycle and hear the bell
 pomodoro --help               # the options, their ranges and defaults, and the keys
+pomodoro --version            # the installed version, also available as -V
 ```
 
 ### Options
@@ -132,7 +152,7 @@ Quitting ends the run. Nothing is saved, and the next run starts again at round 
 
 | Status | Meaning |
 | --- | --- |
-| 0 | You quit, or `--help` printed the usage |
+| 0 | You quit, or `--help` or `--version` printed successfully |
 | 1 | The terminal could not be used, or the usage could not be printed; the message on stderr says why |
 | 2 | An option was wrong; nothing was started |
 
@@ -192,4 +212,11 @@ the terminal fails, each failure appears on its own line after any run error.
 on the `rust-quality-baseline` skill, with `cargo xtask check` as the main one.
 See the [timer transitions](docs/plan/plan.md#timer-transitions) and the
 [behaviour contract](docs/plan/behaviour-contract.md) for the test covering each
-rule.
+rule. See [Building a distribution](docs/distribution.md) for icons, portable
+archives, release checks and the GitHub Actions workflow.
+
+## Licence
+
+The code and original artwork are licensed under the
+[Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution.
+The portable archives include separate notices for third-party components.

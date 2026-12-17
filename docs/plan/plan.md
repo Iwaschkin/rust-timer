@@ -11,6 +11,9 @@ of them. The research behind the overhaul is in `docs/research/visual-overhaul.m
 The project root is the repository root. It holds one Cargo package, `pomodoro`: an
 application with a binary target and no library target, `publish = false`. The
 baseline's `xtask/` sits beside it as its own workspace with its own lock.
+The Windows build script embeds the application icon and version through
+`winresource`. The independent tooling generates icons and assembles
+[portable archives](../distribution.md) for Windows and Linux.
 
 Unit tests live beside their module, in `src/<module>/tests.rs`, declared with
 `#[cfg(test)] mod tests;`, so the ownership checks can exclude them by path. The
@@ -30,7 +33,7 @@ every child it spawns.
 | `view/landscape`, `view/landscape/details`, `view/clock` | Afterglow's half-cell pixels and scenery, the five by seven numeral font and drop shadows | `theme`, `motion`, `timer`, ratatui buffer |
 | `view/bar`, `view/ribbon`, `view/compact`, `view/popup` | the phase bar, cycle ribbon, text layout and compact Ready notice | `theme`, `timer`, `glyphs`, ratatui |
 | `motion` | which effect runs on each transition, the effect manager, the wake-up interval | `timer`, tachyonfx, `theme`, ratatui buffer |
-| `terminal` | entering and restoring the terminal, keys, the bell, the window title, OSC 9;4 progress, synchronized output; `Host`, what the loop needs from outside, with `Session` as the live host and clock | ratatui's crossterm |
+| `terminal` | entering and restoring the terminal, applying the selected colour tier to the backend, keys, the bell, the window title, OSC 9;4 progress, synchronized output; `Host`, what the loop needs from outside, with `Session` as the live host and clock | `theme`, ratatui's crossterm |
 | `app` | the loop against a `Host` applies one timer event per wake, handles the bell and motion, draws, updates title and progress, then polls for input | all of the above |
 | `main` | reading `args_os` and the environment, exit codes, error chains | `cli`, `app`, `environment` |
 
@@ -93,7 +96,7 @@ cannot prevent restoration or hide its error (M02, M05).
 
 | Document or section | Vocabulary | Only allowed in | Check |
 | --- | --- | --- | --- |
-| Contract C01–C15 | the flag names | `src/cli.rs` | O1 |
+| Contract C01–C16 | the flag names | `src/cli.rs` | O1 |
 | Value table | the range bound 99 and the default 25 | `src/settings.rs` | O2 |
 | Contract K01–K03 | `KeyCode`, `KeyModifiers`, `KeyEventKind` | `src/terminal.rs` | O3 |
 | Contract M01–M05, C09, I01–I04 | `try_init`, `try_restore`, event polling, `is_terminal`, the bell byte, escape sequences | `src/terminal.rs` | O4 |
@@ -112,7 +115,7 @@ shell.
 
 ~~~sh
 # O1
-grep -rnE -e '--(work|short|long|every|help|color|glyphs|motion)' src | grep -v -e 'src/cli.rs' -e '/tests.rs'
+grep -rnE -e '--(work|short|long|every|help|version|color|glyphs|motion)' src | grep -v -e 'src/cli.rs' -e '/tests.rs'
 # O2
 grep -rnwE '99|25' src | grep -v -e 'src/settings.rs' -e '/tests.rs'
 # O3

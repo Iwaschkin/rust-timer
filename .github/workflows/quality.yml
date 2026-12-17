@@ -4,6 +4,7 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
   schedule:
     - cron: "0 6 * * 1" # a weekly full run: advisories against a fresh database, and the lanes
 permissions:

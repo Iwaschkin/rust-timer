@@ -1,0 +1,7 @@
+# Keep the Linux launcher and upstream licence texts identical across checkouts.
+*.desktop text eol=lf
+LICENSE text eol=lf
+NOTICE text eol=lf
+packaging/*.txt text eol=lf
+*.ico binary
+*.png binary

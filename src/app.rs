@@ -29,7 +29,7 @@ pub(crate) fn run(
     motion: Motion,
     taskbar: bool,
 ) -> Result<(), RunFailure> {
-    let mut session = Session::enter(taskbar)?;
+    let mut session = Session::enter(taskbar, appearance.depth)?;
     let outcome = run_loop(&mut session, settings, appearance, motion);
     session.finish(outcome)
 }

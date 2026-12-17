@@ -3,6 +3,7 @@
 //! This is the only module that names crossterm. Swapping the backend changes this
 //! file and the dependency's features.
 
+use crate::theme::ColorDepth;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use ratatui::crossterm::{ExecutableCommand, QueueableCommand};
@@ -254,6 +255,12 @@ pub(crate) struct Session {
     taskbar: bool,
 }
 
+/// The process has one session. Use its resolved colour policy for the
+/// backend too, or the library's environment check can undo a CLI choice.
+fn configure_color(depth: ColorDepth) {
+    ratatui::crossterm::style::force_color_output(depth != ColorDepth::None);
+}
+
 impl Session {
     /// Enters raw mode and the alternate screen.
     ///
@@ -265,10 +272,11 @@ impl Session {
     ///
     /// The window title is saved on the terminal's title stack. `taskbar` says
     /// whether the terminal shows OSC 9;4 progress; without it none is written.
-    pub(crate) fn enter(taskbar: bool) -> Result<Self, RunFailure> {
+    pub(crate) fn enter(taskbar: bool, depth: ColorDepth) -> Result<Self, RunFailure> {
         if !io::stdout().is_terminal() {
             return Err(RunFailure::new(TerminalError::NotATerminal, []));
         }
+        configure_color(depth);
         let terminal = ratatui::try_init().map_err(RunFailure::failed_entry)?;
         let mut session = Self {
             terminal,

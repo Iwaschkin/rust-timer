@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Pomodoro
+Comment=Focus with a sunset timer and take breaks by moonlight
+Exec=pomodoro
+TryExec=pomodoro
+Terminal=true
+Icon=pomodoro
+Categories=Utility;Clock;
+Keywords=timer;focus;break;work;
